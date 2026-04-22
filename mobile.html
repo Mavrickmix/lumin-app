@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="fr" class="mobile-html">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>LUMIN — Join the Show</title>
+<meta name="description" content="LUMIN — Turn your phone into light. Join the show!">
+<link rel="stylesheet" href="css/core.css">
+<link rel="stylesheet" href="css/mobile.css">
+<script src="/socket.io/socket.io.js" defer></script>
+</head>
+<body style="background:#000">
+
+<!-- ═══ LANDING / JOIN FLOW ═══ -->
+<div class="mobile-landing" id="joinScreen">
+  <div class="mobile-logo">LUMIN</div>
+  <div class="mobile-tagline">Turn every phone into light</div>
+
+  <div class="join-flow">
+    <!-- Step 1: Room Code -->
+    <div class="join-step active" id="joinStep1">
+      <div class="step-label">Étape 1</div>
+      <div class="step-question">Code de salle?</div>
+      <input type="text" class="room-code-input" id="roomCodeInput"
+        placeholder="0000" maxlength="4" inputmode="numeric"
+        autocomplete="off" autocorrect="off" autofocus>
+      <div class="join-helper">Entrez le code à 4 chiffres affiché sur l'écran de la salle.</div>
+      <button class="join-btn gold" onclick="submitRoomCode()">Continuer →</button>
+    </div>
+
+    <!-- Step 2: Seat -->
+    <div class="join-step" id="joinStep2">
+      <div class="step-label">Étape 2</div>
+      <div class="step-question">Votre siège?</div>
+      <div class="seat-type-toggle">
+        <button class="seat-type-btn active" data-seat="seated" onclick="setSeatType('seated',this)">🎫 Avec siège</button>
+        <button class="seat-type-btn" data-seat="standing" onclick="setSeatType('standing',this)">🧍 Debout</button>
+      </div>
+      <div id="seatInputWrap">
+        <input type="text" class="seat-input-mobile" id="seatInput"
+          placeholder="101-A-12" maxlength="12" autocapitalize="characters">
+        <div class="join-helper" id="seatHelper">Trouvez votre numéro sur votre billet.<br>Format: Section-Rangée-Siège</div>
+      </div>
+      <div class="vibrate-consent" id="vibrateConsent" onclick="toggleVibrate()">
+        <div class="consent-check" id="consentCheck"></div>
+        <div class="consent-text"><strong>Permettre les vibrations</strong> pour buts, drops et moments forts.</div>
+      </div>
+      <div class="vibrate-consent" id="torchConsent" onclick="toggleTorch()">
+        <div class="consent-check" id="torchCheck"></div>
+        <div class="consent-text"><strong>🔦 Permettre le flash</strong> pour illuminer la salle ensemble.</div>
+      </div>
+      <button class="join-btn" onclick="joinShow()">Rejoindre le Show →</button>
+    </div>
+
+    <!-- Step 3: Connecting -->
+    <div class="join-step" id="joinStep3" style="text-align:center;padding-top:40px">
+      <div style="font-size:56px;margin-bottom:16px;animation:glow-pulse 2s infinite">📱</div>
+      <div class="step-question" style="font-size:24px">Connexion...</div>
+      <div class="join-helper">Tenez votre téléphone prêt.<br>Le show va commencer.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ ACTIVE PHONE SCREEN ═══ -->
+<div class="phone-active" id="phoneActive" style="display:none">
+  <button class="phone-exit-btn" onclick="exitShow()">✕</button>
+  <div class="phone-seat-tag" id="phoneSeatTag">SEAT ---</div>
+  <div class="phone-active-canvas" id="phoneCanvas">
+    <div class="phone-active-message" id="phoneMessage"></div>
+  </div>
+  <div class="phone-status">
+    <span class="pulse-dot"></span>
+    CONNECTÉ · LEVEZ VOTRE TÉLÉPHONE
+  </div>
+
+  <!-- Vote Overlay -->
+  <div class="vote-overlay" id="voteOverlay">
+    <div class="vote-question" id="mobileVoteQuestion">Question?</div>
+    <div class="vote-options">
+      <button class="vote-option" id="mobileVoteA" style="border-color:var(--accent);color:var(--accent)" onclick="castVote('A')">Option A</button>
+      <button class="vote-option" id="mobileVoteB" style="border-color:var(--cyan);color:var(--cyan)" onclick="castVote('B')">Option B</button>
+    </div>
+  </div>
+
+  <!-- Clap Guide -->
+  <div class="clap-guide" id="clapGuide">
+    <div class="clap-circle" id="clapCircle">👏</div>
+    <div class="clap-bpm-label" id="clapBPMLabel">120 BPM</div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/engine.js"></script>
+<script src="js/sync.js"></script>
+<script src="js/vibration.js"></script>
+<script src="js/torch.js"></script>
+<script>
+/* ═══════════════════════════════════════════════════════════
+   LUMIN v4.0 — Mobile Client
+   ═══════════════════════════════════════════════════════════ */
+
+const E = LuminEngine, SY = LuminSync, VB = LuminVibration, TH = LuminTorch;
+
+const mState = {
+  roomCode: null,
+  seatType: 'seated',
+  seatId: '',
+  vibrateConsent: false,
+  torchConsent: false,
+  connected: false,
+  currentCommand: { type: 'blackout' },
+};
+
+const animStart = Date.now();
+
+/* ─── Toast ─── */
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+/* ─── Step Navigation ─── */
+function goToStep(n) {
+  document.querySelectorAll('.join-step').forEach(s => s.classList.remove('active'));
+  const step = document.getElementById('joinStep' + n);
+  if (step) step.classList.add('active');
+}
+
+/* ─── Room Code Submit ─── */
+async function submitRoomCode() {
+  const code = document.getElementById('roomCodeInput').value.trim();
+  if (code.length !== 4 || isNaN(code)) {
+    toast('Entrez un code à 4 chiffres');
+    return;
+  }
+  // Check room via async (supports both local and server)
+  const exists = SY.roomExists(code) || await SY.roomExistsAsync(code);
+  if (!exists) {
+    toast('Salle introuvable');
+    return;
+  }
+  mState.roomCode = code;
+  goToStep(2);
+}
+
+/* ─── Seat Type ─── */
+function setSeatType(type, btn) {
+  mState.seatType = type;
+  document.querySelectorAll('.seat-type-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const input = document.getElementById('seatInput');
+  const helper = document.getElementById('seatHelper');
+  const wrap = document.getElementById('seatInputWrap');
+  if (type === 'standing') {
+    wrap.style.display = 'none';
+  } else {
+    wrap.style.display = '';
+    input.placeholder = '101-A-12';
+    helper.innerHTML = 'Trouvez votre numéro sur votre billet.<br>Format: Section-Rangée-Siège';
+  }
+}
+
+/* ─── Vibrate Consent ─── */
+function toggleVibrate() {
+  mState.vibrateConsent = !mState.vibrateConsent;
+  document.getElementById('vibrateConsent').classList.toggle('on', mState.vibrateConsent);
+  if (mState.vibrateConsent && navigator.vibrate) navigator.vibrate(50);
+}
+
+/* ─── Torch Consent ─── */
+async function toggleTorch() {
+  mState.torchConsent = !mState.torchConsent;
+  document.getElementById('torchConsent').classList.toggle('on', mState.torchConsent);
+  if (mState.torchConsent) {
+    const ok = await TH.init();
+    if (ok) {
+      // Quick flash to confirm
+      await TH.on();
+      setTimeout(() => TH.off(), 200);
+      toast('🔦 Flash activé');
+    } else {
+      toast('Flash non disponible');
+      mState.torchConsent = false;
+      document.getElementById('torchConsent').classList.remove('on');
+    }
+  }
+}
+
+/* ─── Join Show ─── */
+async function joinShow() {
+  const input = document.getElementById('seatInput');
+  if (mState.seatType === 'seated' && !input.value.trim()) {
+    input.focus();
+    toast('Entrez votre siège');
+    return;
+  }
+  mState.seatId = mState.seatType === 'standing' ? 'STANDING' : input.value.trim().toUpperCase();
+  goToStep(3);
+
+  // Connect to room
+  setTimeout(async () => {
+    const result = await SY.initMobile(mState.roomCode, mState.seatId, mState.vibrateConsent, mState.torchConsent);
+    if (result.success) {
+      mState.connected = true;
+      activatePhoneScreen();
+    } else {
+      toast(result.error || 'Erreur de connexion');
+      goToStep(1);
+    }
+  }, 1500);
+}
+
+/* ─── Activate Phone Screen ─── */
+function activatePhoneScreen() {
+  document.getElementById('joinScreen').style.display = 'none';
+  document.getElementById('phoneActive').style.display = 'flex';
+  document.getElementById('phoneSeatTag').textContent =
+    mState.seatType === 'standing' ? 'STANDING' : 'SEAT ' + mState.seatId;
+
+  // Listen for commands
+  SY.onCommand(handleCommand);
+
+  // Start render loop
+  renderLoop();
+
+  // Request wake lock to keep screen on
+  requestWakeLock();
+}
+
+/* ─── Handle Commands from Admin ─── */
+function handleCommand(cmd) {
+  if (!cmd) return;
+  mState.currentCommand = cmd;
+
+  // Handle vibration commands
+  if (cmd.type === 'vibrate' && mState.vibrateConsent) {
+    VB.vibrate(cmd.pattern);
+  }
+
+  // Handle torch commands
+  if (cmd.type === 'torch' && mState.torchConsent) {
+    TH.runPattern(cmd.pattern, { bpm: cmd.bpm, interval: cmd.interval });
+  }
+
+  // Handle beat clapping
+  if (cmd.type === 'beat-clap' && mState.vibrateConsent) {
+    VB.startBeatClap(cmd.bpm);
+    showClapGuide(cmd.bpm);
+    // Also flash in sync if torch consented
+    if (mState.torchConsent) TH.beatSync(cmd.bpm);
+  }
+  if (cmd.type === 'stop-beat') {
+    VB.stopBeatClap();
+    TH.off();
+    hideClapGuide();
+  }
+
+  // Handle voting
+  if (cmd.type === 'vote') {
+    showVote(cmd.question, cmd.optionA, cmd.optionB);
+  }
+  if (cmd.type === 'end-vote') {
+    hideVote();
+  }
+
+  // Handle room closed
+  if (cmd.type === 'room-closed') {
+    toast('La salle a été fermée');
+    exitShow();
+  }
+}
+
+/* ─── Render Loop ─── */
+function renderLoop() {
+  if (!mState.connected) return;
+  const t = (Date.now() - animStart) / 1000;
+  const canvas = document.getElementById('phoneCanvas');
+  const msg = document.getElementById('phoneMessage');
+
+  // Compute color for this phone's position
+  const p = { x: 0.5, y: 0.5, row: 5, col: 10 };
+  const cmd = mState.currentCommand;
+
+  // Create a mini state for engine
+  const miniState = {
+    currentBroadcast: cmd,
+    intensity: 0.9,
+    speed: 1,
+    zone: 'all',
+    color: cmd.color || '#ff2d55',
+    gradient: cmd.gradient || null,
+    teamA: '#ff2d55',
+    teamB: '#00e5ff',
+    audioColor: '#ff2d55',
+    brandColor: '#ff2d55',
+    audioLevel: 0,
+    micActive: false,
+    msgSpeed: 1,
+  };
+
+  const color = E.computeColor(p, t, miniState);
+  const alpha = Math.max(0, Math.min(1, color.a));
+
+  // Background color
+  if (alpha > 0.05) {
+    canvas.style.background = `rgb(${color.r|0},${color.g|0},${color.b|0})`;
+  } else {
+    canvas.style.background = '#000';
+  }
+
+  // Content
+  msg.innerHTML = '';
+  msg.style.color = '';
+
+  if (cmd.type === 'message' && cmd.text) {
+    msg.textContent = cmd.text.toUpperCase();
+    msg.style.color = cmd.color || '#fff';
+    msg.className = 'phone-active-message';
+  } else if (cmd.type === 'emoji') {
+    msg.innerHTML = `<div class="phone-active-emoji">${cmd.emoji || '🔥'}</div>`;
+  } else if (cmd.type === 'countdown' && cmd.number) {
+    msg.textContent = String(cmd.number);
+    msg.style.color = '#ff2d55';
+    msg.style.fontSize = 'clamp(80px, 30vw, 200px)';
+  } else if (cmd.type === 'brand' && cmd.text) {
+    msg.textContent = cmd.text;
+    msg.style.color = '#fff';
+  } else if (cmd.type === 'crowdflash') {
+    canvas.style.background = '#fff';
+  } else {
+    msg.textContent = '';
+  }
+
+  requestAnimationFrame(renderLoop);
+}
+
+/* ─── Vote ─── */
+function showVote(question, optionA, optionB) {
+  document.getElementById('voteOverlay').classList.add('active');
+  document.getElementById('mobileVoteQuestion').textContent = question;
+  document.getElementById('mobileVoteA').textContent = optionA;
+  document.getElementById('mobileVoteB').textContent = optionB;
+}
+
+function hideVote() {
+  document.getElementById('voteOverlay').classList.remove('active');
+}
+
+function castVote(option) {
+  SY.sendVote(option);
+  document.querySelectorAll('.vote-option').forEach(o => o.classList.remove('selected'));
+  document.getElementById('mobileVote' + option).classList.add('selected');
+  document.getElementById('mobileVote' + option).style.background =
+    option === 'A' ? 'rgba(255,45,85,0.3)' : 'rgba(0,229,255,0.3)';
+  if (mState.vibrateConsent) VB.vibrate('short');
+  toast('Vote enregistré!');
+  setTimeout(hideVote, 2000);
+}
+
+/* ─── Clap Guide ─── */
+let clapInterval = null;
+function showClapGuide(bpm) {
+  document.getElementById('clapGuide').classList.add('active');
+  document.getElementById('clapBPMLabel').textContent = bpm + ' BPM';
+
+  if (clapInterval) clearInterval(clapInterval);
+  const intervalMs = 60000 / bpm;
+  const circle = document.getElementById('clapCircle');
+
+  const beat = () => {
+    circle.classList.add('beat');
+    setTimeout(() => circle.classList.remove('beat'), 150);
+  };
+  beat();
+  clapInterval = setInterval(beat, intervalMs);
+}
+
+function hideClapGuide() {
+  document.getElementById('clapGuide').classList.remove('active');
+  if (clapInterval) clearInterval(clapInterval);
+}
+
+/* ─── Wake Lock ─── */
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator) {
+      await navigator.wakeLock.request('screen');
+    }
+  } catch (e) { /* optional feature */ }
+}
+
+/* ─── Exit ─── */
+function exitShow() {
+  mState.connected = false;
+  VB.stop();
+  TH.off();
+  TH.destroy();
+  document.getElementById('phoneActive').style.display = 'none';
+  document.getElementById('joinScreen').style.display = '';
+  goToStep(1);
+}
+
+/* ─── Auto-focus room code input ─── */
+document.getElementById('roomCodeInput').addEventListener('input', e => {
+  e.target.value = e.target.value.replace(/\D/g, '');
+});
+</script>
+</body></html>

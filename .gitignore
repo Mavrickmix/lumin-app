@@ -1,0 +1,7 @@
+node_modules/
+node_modules - Copie/
+*- Copie*
+* - Copie*
+.env
+*.log
+LUMIN.html

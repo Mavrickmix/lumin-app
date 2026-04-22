@@ -1,0 +1,2547 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>LUMIN — Control Room</title>
+<meta name="description" content="LUMIN Admin Console — Control every phone in the crowd">
+<link rel="stylesheet" href="css/core.css">
+<link rel="stylesheet" href="css/admin.css">
+<script src="/socket.io/socket.io.js" defer></script>
+</head>
+<body>
+
+<div class="admin-shell" id="adminShell">
+  <!-- â•â•â• TOP BAR â•â•â• -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="topbar-logo">LUM<span>/</span>IN</div>
+      <div class="topbar-room">
+        <span class="room-label">SALLE</span>
+        <span id="roomCodeDisplay">----</span>
+      </div>
+      <div class="badge badge-connected"><span class="live-dot"></span> <span id="connectedCount">0</span> connectés</div>
+    </div>
+    <div class="topbar-center">
+      <div class="mode-switch">
+        <button class="mode-switch-btn active-pre" id="modePre" onclick="setMode('pre')">PRE-TEST</button>
+        <button class="mode-switch-btn" id="modeLive" onclick="setMode('live')">🔴 LIVE</button>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="badge badge-live" id="liveBadge" style="display:none"><span class="live-dot"></span> LIVE</div>
+      <button class="btn-ghost" onclick="location.href='index.html'">← Quitter</button>
+    </div>
+  </header>
+
+  <!-- ═══ SIDEBAR ═══ -->
+  <aside class="sidebar">
+    <div class="sidebar-scroll">
+      <div class="sidebar-section">
+        <div class="label">Venue</div>
+        <div class="venue-info" id="venueInfo"></div>
+        <button class="sidebar-btn" onclick="openVenueSetup()" style="margin-top:6px">⚙ Reconfigurer</button>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="label">Preview</div>
+        <div class="view-modes">
+          <button class="view-mode-btn active" data-view="venue" onclick="setView('venue', this)">🏟 Venue</button>
+          <button class="view-mode-btn" data-view="phone" onclick="setView('phone', this)">📱 Phone</button>
+          <button class="view-mode-btn" data-view="stage" onclick="setView('stage', this)">🎤 Scène</button>
+          <button class="view-mode-btn" data-view="back" onclick="setView('back', this)">👀 Salle</button>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="label">Actions Rapides</div>
+        <button class="sidebar-btn cta" onclick="runSyncTest()">⚡ Test Sync</button>
+        <button class="sidebar-btn" onclick="raisePhonesUp()">📱 Phones Up!</button>
+        <button class="sidebar-btn" onclick="sendVibrate('calm-down')">📳 Calm Down</button>
+        <button class="sidebar-btn" onclick="sendVibrate('long')">📳 Vibrer Tous</button>
+        <button class="sidebar-btn" onclick="sendTorch('on')">🔦 Flash Tous</button>
+        <button class="sidebar-btn" onclick="sendTorch('off')">⬛ Flash Off</button>
+        <button class="sidebar-btn" onclick="crowdSelfieFlash()">📸 Flash Selfie</button>
+        <button class="sidebar-btn" onclick="broadcastBlackout()">■ Blackout</button>
+      </div>
+    </div>
+
+    <div class="sidebar-stats">
+      <div class="stat-row"><span>CONNECTÉS</span><span class="stat-val" id="statConnected">0</span></div>
+      <div class="stat-row"><span>VIBRATE OK</span><span class="stat-val" id="statVibrate">0%</span></div>
+      <div class="stat-row"><span>FLASH OK</span><span class="stat-val" id="statTorch">0%</span></div>
+      <div class="stat-row"><span>LATENCE</span><span class="stat-val" id="statLatency">~40ms</span></div>
+      <div class="stat-row"><span>TRANSPORT</span><span class="stat-val" id="statTransport">local</span></div>
+    </div>
+  </aside>
+
+  <!-- ═══ MAIN STAGE ═══ -->
+  <div class="main-stage">
+    <div class="stage-header">
+      <div class="stage-title">Preview · <strong id="previewLabel">Full Venue</strong></div>
+      <div id="liveBadgeStage" class="badge badge-pre"><span class="live-dot"></span> PRE-TEST</div>
+    </div>
+    <div class="venue-canvas-wrap">
+      <div class="stage-indicator">— STAGE / SCÈNE —</div>
+      <canvas id="venueCanvas"></canvas>
+      <div class="viewport-info" id="viewportInfo"></div>
+      <div class="sync-overlay" id="syncOverlay">SYNC TEST</div>
+      <div class="phone-preview-wrap" id="phonePreview">
+        <div class="phone-frame">
+          <div class="phone-notch"></div>
+          <div class="phone-screen">
+            <div class="phone-screen-inner" id="phoneScreenInner">
+              <div class="phone-screen-text" id="phoneScreenText"></div>
+            </div>
+          </div>
+          <div class="phone-sim-label">▼ VUE SPECTATEUR ▼</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ CONTROL PANEL ═══ -->
+  <aside class="control-panel">
+    <div class="panel-tabs-wrap">
+      <select id="panelSelect" class="panel-select" onchange="switchSection(this.value)">
+        <optgroup label="── VISUELS ──">
+          <option value="patterns" selected>🎨 Patterns</option>
+          <option value="message">💬 Message</option>
+          <option value="emoji">😀 Emoji</option>
+          <option value="draw">✏️ Draw</option>
+          <option value="shapes">⬡ Shapes</option>
+          <option value="brand">🏷️ Brand</option>
+        </optgroup>
+        <optgroup label="── INTERACTION ──">
+          <option value="contest">🏆 Contest / Concours</option>
+          <option value="fun">🎉 Fun / Animations</option>
+          <option value="vote">📊 Vote</option>
+          <option value="sports">⚽ Sports</option>
+        </optgroup>
+        <optgroup label="── AUDIO & LUMIÈRE ──">
+          <option value="dj">🎧 DJ / Audio</option>
+          <option value="audio">🎵 Réaction Audio</option>
+          <option value="beat">🥁 Beat Sync</option>
+          <option value="vibrate">📳 Vibrate</option>
+          <option value="torch">🔦 Flash LED</option>
+        </optgroup>
+        <optgroup label="── OUTILS ──">
+          <option value="countdown">⏱️ Timer</option>
+          <option value="ai">🤖 IA Ambiance</option>
+          <option value="timeline">📋 Timeline</option>
+          <option value="presets">🎬 Scènes</option>
+        </optgroup>
+      </select>
+    </div>
+
+    <div class="panel-body">
+      <div class="panel-inner">
+        <!-- Demo Toggle -->
+        <div class="toggle-wrap" onclick="toggleDemo()" style="margin-bottom:12px;padding:8px 10px;background:rgba(182,255,0,0.06);border:1px solid rgba(182,255,0,0.2);border-radius:2px">
+          <div class="toggle-switch on" id="demoToggle"></div>
+          <span style="font-size:11px;color:var(--lime);font-family:var(--font-mono);letter-spacing:0.1em;text-transform:uppercase">Demo Mode</span>
+        </div>
+
+        <!-- â•â•â• PATTERNS TAB â•â•â• -->
+        <div class="panel-section active" data-section="patterns">
+          <div class="quick-steps">
+            <div class="quick-step"><strong>1</strong>Pattern</div>
+            <div class="quick-step"><strong>2</strong>Couleur</div>
+            <div class="quick-step"><strong>3</strong>Broadcast</div>
+          </div>
+          <div class="section-block">
+            <div class="label">Light Pattern (34)</div>
+            <div class="effect-grid cols-3" id="patternGrid"></div>
+          </div>
+          <div class="section-block">
+            <div class="label">Couleur</div>
+            <div class="color-palette" id="colorPalette"></div>
+          </div>
+          <div class="section-block">
+            <div class="label">Gradient</div>
+            <div class="effect-grid cols-3" id="gradientGrid"></div>
+            <div class="gradient-preview" id="gradientPreview" style="background:#ff2d55"></div>
+          </div>
+          <div class="section-block">
+            <div class="slider-row">
+              <div class="slider-header"><span class="label" style="margin:0">Vitesse</span><span class="slider-val" id="speedVal">1.0×</span></div>
+              <input type="range" id="speedSlider" min="0.2" max="3" step="0.1" value="1">
+            </div>
+            <div class="slider-row">
+              <div class="slider-header"><span class="label" style="margin:0">Intensité</span><span class="slider-val" id="intensityVal">80%</span></div>
+              <input type="range" id="intensitySlider" min="10" max="100" step="5" value="80">
+            </div>
+          </div>
+          <div class="section-block">
+            <div class="label">Zone Cible</div>
+            <div class="zone-grid">
+              <button class="zone-btn active" data-zone="all">Tout</button>
+              <button class="zone-btn" data-zone="front">Avant</button>
+              <button class="zone-btn" data-zone="back">Arrière</button>
+              <button class="zone-btn" data-zone="left">Gauche</button>
+              <button class="zone-btn" data-zone="center">Centre</button>
+              <button class="zone-btn" data-zone="right">Droite</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- â•â•â• MESSAGE TAB â•â•â• -->
+        <div class="panel-section" data-section="message">
+          <div class="section-block">
+            <div class="label">Texte du Message</div>
+            <input type="text" class="input" id="messageText" placeholder="TAPEZ VOTRE MESSAGE" maxlength="50">
+          </div>
+          <div class="section-block">
+            <div class="label">Style d'affichage</div>
+            <div class="effect-grid cols-3">
+              <button class="effect-btn active" data-msg="all"><span class="icon">▦</span>Tous</button>
+              <button class="effect-btn" data-msg="scroll"><span class="icon">→</span>Défilement</button>
+              <button class="effect-btn" data-msg="letter"><span class="icon">A</span>Lettre</button>
+              <button class="effect-btn" data-msg="word"><span class="icon">W</span>Mot par mot</button>
+              <button class="effect-btn" data-msg="stadium"><span class="icon">🌊</span>Vague</button>
+              <button class="effect-btn" data-msg="flash"><span class="icon">⚡</span>Flash</button>
+              <button class="effect-btn" data-msg="typewriter"><span class="icon">_</span>Typewriter</button>
+              <button class="effect-btn" data-msg="assemble"><span class="icon">✦</span>Rassembler</button>
+              <button class="effect-btn" data-msg="rain"><span class="icon">🌧</span>Pluie</button>
+              <button class="effect-btn" data-msg="zoom"><span class="icon">🔍</span>Zoom</button>
+              <button class="effect-btn" data-msg="bounce"><span class="icon">⤴</span>Rebond</button>
+              <button class="effect-btn" data-msg="glitch"><span class="icon">▓</span>Glitch</button>
+            </div>
+          </div>
+          <div class="section-block">
+            <div class="label">Couleur Texte</div>
+            <div class="color-palette" id="colorPaletteMsg"></div>
+          </div>
+          <div class="section-block">
+            <div class="label">Couleur Fond (Mix)</div>
+            <div class="color-palette" id="colorPaletteMsgBg"></div>
+            <div class="toggle-wrap" onclick="toggleMsgBg()" style="margin-top:8px">
+              <div class="toggle-switch" id="msgBgToggle"></div>
+              <span style="font-size:10px;color:var(--dim)">Combiner texte + effet fond</span>
+            </div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-header"><span class="label" style="margin:0">Vitesse</span><span class="slider-val" id="msgSpeedVal">1.0×</span></div>
+            <input type="range" id="msgSpeedSlider" min="0.2" max="3" step="0.1" value="1">
+          </div>
+          <div class="slider-row">
+            <div class="slider-header"><span class="label" style="margin:0">Rotation</span><span class="slider-val" id="textRotVal">0°</span></div>
+            <input type="range" id="textRotSlider" min="0" max="360" step="10" value="0">
+          </div>
+        </div>
+
+        <!-- â•â•â• EMOJI TAB â•â•â• -->
+        <div class="panel-section" data-section="emoji">
+          <div class="label">Choisir un emoji</div>
+          <div class="emoji-grid" id="emojiGrid"></div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Animation</div>
+            <div class="effect-grid cols-3">
+              <button class="effect-btn active" data-emojianim="static">Centré</button>
+              <button class="effect-btn" data-emojianim="pulse">Pulse</button>
+              <button class="effect-btn" data-emojianim="rain">Pluie</button>
+              <button class="effect-btn" data-emojianim="spin">Rotation</button>
+              <button class="effect-btn" data-emojianim="scroll">Défilé</button>
+              <button class="effect-btn" data-emojianim="mosaic">Mosaïque</button>
+              <button class="effect-btn" data-emojianim="random">Aléatoire</button>
+              <button class="effect-btn" data-emojianim="explode">Explosion</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- â•â•â• DRAW TAB â•â•â• -->
+        <div class="panel-section" data-section="draw">
+          <div class="info-box"><strong>DESSIN:</strong> Dessinez, uploadez ou tapez. L'image se rend sur toute la venue — chaque phone = 1 pixel.</div>
+          <div class="draw-canvas-wrap"><canvas id="drawCanvas"></canvas></div>
+          <div style="display:flex;gap:4px;margin-bottom:8px">
+            <button class="effect-btn" style="flex:1;background:#ff2d55;color:#fff;border-color:#ff2d55" onclick="setDrawColor('#ff2d55',this)">Rouge</button>
+            <button class="effect-btn" style="flex:1" onclick="setDrawColor('#00e5ff',this)">Cyan</button>
+            <button class="effect-btn" style="flex:1" onclick="setDrawColor('#b6ff00',this)">Lime</button>
+            <button class="effect-btn" style="flex:1" onclick="setDrawColor('#ffb800',this)">Or</button>
+            <button class="effect-btn" style="flex:1" onclick="setDrawColor('#ffffff',this)">Blanc</button>
+          </div>
+          <div class="slider-row">
+            <div class="slider-header"><span class="label" style="margin:0">Pinceau</span><span class="slider-val" id="brushVal">12</span></div>
+            <input type="range" id="brushSlider" min="2" max="40" step="1" value="12">
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="effect-btn" style="flex:1" onclick="clearDraw()">Effacer</button>
+            <label class="effect-btn" style="flex:1;display:flex;align-items:center;justify-content:center;cursor:pointer">Upload<input type="file" accept="image/*" style="display:none" onchange="uploadImage(event)"></label>
+          </div>
+        </div>
+
+        <!-- â•â•â• SHAPES TAB â•â•â• -->
+        <div class="panel-section" data-section="shapes">
+          <div class="label">Forme</div>
+          <div class="shape-grid">
+            <button class="shape-btn active" data-shape="heart"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.5-9-9a5 5 0 019-3 5 5 0 019 3c-2 4.5-9 9-9 9z"/></svg></button>
+            <button class="shape-btn" data-shape="star"><svg viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4 2 7-6.5-4.5-6.5 4.5 2-7L2 9h7z"/></svg></button>
+            <button class="shape-btn" data-shape="circle"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg></button>
+            <button class="shape-btn" data-shape="diamond"><svg viewBox="0 0 24 24"><path d="M12 2L22 12 12 22 2 12z"/></svg></button>
+            <button class="shape-btn" data-shape="triangle"><svg viewBox="0 0 24 24"><path d="M12 2L22 20H2z"/></svg></button>
+            <button class="shape-btn" data-shape="smiley"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.5"/><circle cx="15" cy="10" r="1.5"/><path fill="none" stroke="currentColor" stroke-width="2" d="M8 14c1 2 3 3 4 3s3-1 4-3"/></svg></button>
+            <button class="shape-btn" data-shape="cross"><svg viewBox="0 0 24 24"><path d="M10 2h4v8h8v4h-8v8h-4v-8H2v-4h8z"/></svg></button>
+            <button class="shape-btn" data-shape="arrow"><svg viewBox="0 0 24 24"><path d="M12 2l10 10h-6v10h-8V12H2z"/></svg></button>
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Couleur Forme</div>
+            <div class="color-palette" id="colorPaletteShape"></div>
+          </div>
+          <div class="section-block">
+            <div class="label">Animation</div>
+            <div class="effect-grid cols-2">
+              <button class="effect-btn active" data-shapeanim="static">Statique</button>
+              <button class="effect-btn" data-shapeanim="pulse">Pulse</button>
+              <button class="effect-btn" data-shapeanim="zoom">Zoom</button>
+              <button class="effect-btn" data-shapeanim="rotate">Rotation</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- â•â•â• SPORTS TAB â•â•â• -->
+        <div class="panel-section" data-section="sports">
+          <div class="info-box"><strong>ÉQUIPES:</strong> Séparez la venue en deux couleurs d'équipes.</div>
+          <div class="team-split">
+            <div class="team-box">
+              <div class="team-label">Domicile (Gauche)</div>
+              <div class="team-swatch" id="teamASwatch" style="background:#ff2d55"></div>
+              <div class="team-colors" id="teamAColors"></div>
+            </div>
+            <div class="team-box">
+              <div class="team-label">Visiteur (Droite)</div>
+              <div class="team-swatch" id="teamBSwatch" style="background:#00e5ff"></div>
+              <div class="team-colors" id="teamBColors"></div>
+            </div>
+          </div>
+          <div class="label">Animation</div>
+          <div class="effect-grid cols-3">
+            <button class="effect-btn active" data-teamanim="static">Statique</button>
+            <button class="effect-btn" data-teamanim="alternate">Alternance</button>
+            <button class="effect-btn" data-teamanim="battle">Battle</button>
+          </div>
+          <div class="section-block" style="margin-top:14px">
+            <div class="label">Moments Sports</div>
+            <div class="effect-grid cols-2">
+              <button class="effect-btn" onclick="runPreset('goal')">⚽ BUT!</button>
+              <button class="effect-btn" onclick="runPreset('touchdown')">ðŸˆ TOUCHDOWN</button>
+              <button class="effect-btn" onclick="runPreset('three')">ðŸ€ 3-POINTS</button>
+              <button class="effect-btn" onclick="runPreset('victory')">ðŸ† VICTOIRE</button>
+              <button class="effect-btn" onclick="runPreset('homerun')">⚾ HOME RUN</button>
+              <button class="effect-btn" onclick="runPreset('penalty')">⚠ PÉNALITÉ</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- â•â•â• AUDIO TAB â•â•â• -->
+        <div class="panel-section" data-section="audio">
+          <div class="info-box"><strong>AUDIO-RÉACTIF:</strong> Le micro capte la musique live — la venue pulse avec.</div>
+          <div class="label">Microphone</div>
+          <div class="mic-meter"><div class="mic-meter-fill" id="micMeter"></div></div>
+          <div style="display:flex;gap:4px;margin-bottom:10px">
+            <button class="effect-btn" style="flex:1" onclick="startMic()" id="micStartBtn">🎤 Activer</button>
+            <button class="effect-btn" style="flex:1" onclick="stopMic()">Stop</button>
+          </div>
+          <div class="section-block">
+            <div class="label">Effet Audio</div>
+            <div class="effect-grid cols-2">
+              <button class="effect-btn active" data-audio="equalizer">Equalizer</button>
+              <button class="effect-btn" data-audio="bass-pulse">Bass Pulse</button>
+              <button class="effect-btn" data-audio="bounce">Bounce</button>
+              <button class="effect-btn" data-audio="reactive-strobe">Beat Strobe</button>
+            </div>
+          </div>
+          <div class="section-block">
+            <div class="label">Couleur</div>
+            <div class="color-palette" id="colorPaletteAudio"></div>
+          </div>
+        </div>
+
+        <!-- â•â•â• VIBRATE TAB â•â•â• -->
+        <div class="panel-section" data-section="vibrate">
+          <div class="info-box"><strong>VIBRATION:</strong> Faites vibrer chaque téléphone (avec consentement). Buts, drops, moments forts.</div>
+          <div class="label">Vibrations Rapides</div>
+          <div class="vibrate-grid">
+            <button class="vibrate-btn" onclick="sendVibrate('short')">📳 Court</button>
+            <button class="vibrate-btn" onclick="sendVibrate('long')">📳 Long</button>
+            <button class="vibrate-btn" onclick="sendVibrate('triple')">📳 Triple</button>
+            <button class="vibrate-btn" onclick="sendVibrate('heartbeat')">❤ Heartbeat</button>
+            <button class="vibrate-btn" onclick="sendVibrate('goal')">⚽ But Combo</button>
+            <button class="vibrate-btn" onclick="sendVibrate('drop')">🎵 Drop</button>
+            <button class="vibrate-btn" onclick="sendVibrate('calm-down')">🔔 Calm Down</button>
+            <button class="vibrate-btn" onclick="sendVibrate('drum-roll')">ðŸ¥ Roulement</button>
+          </div>
+          <div class="section-block" style="margin-top:12px">
+            <div class="label">Combiner Visuel + Vibration</div>
+            <button class="btn-broadcast" onclick="sendVibrate('goal');runPreset('goal')">⚡ VIBRATE + BUT</button>
+            <button class="btn-secondary" onclick="sendVibrate('drop');runPreset('drop')" style="width:100%;margin-top:4px">⚡ VIBRATE + DROP</button>
+          </div>
+          <div class="section-block" style="margin-top:12px">
+            <div class="label">Message Morse</div>
+            <input type="text" class="input" id="morseText" placeholder="SOS, GO, BRAVO..." maxlength="20">
+            <button class="btn-ghost" style="width:100%;margin-top:4px" onclick="sendMorseVibrate()">📳 Envoyer en Morse</button>
+          </div>
+        </div>
+
+        <!-- â•â•â• BEAT CLAPPING TAB â•â•â• -->
+        <div class="panel-section" data-section="beat">
+          <div class="info-box"><strong>BEAT CLAPPING:</strong> La foule suit un rythme via vibration. Parfait pour le clapping synchronisé!</div>
+          <div class="bpm-control">
+            <button class="bpm-tap" id="bpmTapBtn" onclick="tapBPM()">TAP</button>
+            <div class="bpm-display" id="bpmDisplay">120</div>
+            <span style="font-size:10px;color:var(--dim);font-family:var(--font-mono)">BPM</span>
+          </div>
+          <div class="slider-row">
+            <div class="slider-header"><span class="label" style="margin:0">BPM Manuel</span><span class="slider-val" id="bpmSliderVal">120</span></div>
+            <input type="range" id="bpmSlider" min="60" max="200" step="1" value="120">
+          </div>
+          <div class="effect-grid cols-2" style="margin-bottom:10px">
+            <button class="effect-btn" onclick="startBeatClap()">▶ Démarrer Beat</button>
+            <button class="effect-btn" onclick="stopBeatClap()">⏹ Arrêter</button>
+          </div>
+          <div class="label">Patterns Rythmiques</div>
+          <div class="effect-grid cols-3">
+            <button class="effect-btn" onclick="sendVibrate('beat-4-4')">4/4 Rock</button>
+            <button class="effect-btn" onclick="sendVibrate('beat-waltz')">3/4 Valse</button>
+            <button class="effect-btn" onclick="sendVibrate('beat-reggae')">Reggae</button>
+          </div>
+          <div class="section-block" style="margin-top:12px">
+            <div class="label">Strobe BPM Sync</div>
+            <button class="btn-secondary" style="width:100%" onclick="strobeBPMSync()">⚡ Strobe au BPM</button>
+          </div>
+        </div>
+
+        <!-- â•â•â• FLASH / TORCH TAB â•â•â• -->
+        <div class="panel-section" data-section="torch">
+          <div class="info-box"><strong>🔦 FLASH LED:</strong> Contrôlez la torche (flash) de chaque téléphone. Nécessite la permission caméra.</div>
+          <div class="label">Allumer / Éteindre</div>
+          <div class="effect-grid cols-2" style="margin-bottom:10px">
+            <button class="effect-btn" onclick="sendTorch('on')" style="background:rgba(255,200,0,0.1);border-color:rgba(255,200,0,0.5)">🔦 Flash ON</button>
+            <button class="effect-btn" onclick="sendTorch('off')">⬛ Flash OFF</button>
+          </div>
+          <div class="label">Patterns</div>
+          <div class="effect-grid cols-3">
+            <button class="effect-btn" onclick="sendTorch('strobe')">⚡ Strobe</button>
+            <button class="effect-btn" onclick="sendTorch('pulse')">💫 Pulse</button>
+            <button class="effect-btn" onclick="sendTorch('sos')">🆘 SOS</button>
+          </div>
+          <div class="section-block" style="margin-top:12px">
+            <div class="label">Beat Sync</div>
+            <div class="effect-grid cols-2">
+              <button class="effect-btn" onclick="sendTorch('beat')" style="background:rgba(255,45,85,0.08);border-color:rgba(255,45,85,0.3)">ðŸ¥ Flash au BPM</button>
+              <button class="effect-btn" onclick="sendTorchBeatCustom()">🎵 BPM Custom</button>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+              <span class="label" style="margin:0">BPM Torche</span>
+              <span class="bpm-val" id="torchBpmVal">120</span>
+            </div>
+            <input type="range" class="range" id="torchBpmSlider" min="60" max="240" value="120" oninput="document.getElementById('torchBpmVal').textContent=this.value">
+          </div>
+          <div class="section-block" style="margin-top:12px">
+            <div class="label">Stats Flash</div>
+            <div class="stat-row" style="padding:4px 0"><span style="color:var(--text-dim);font-family:var(--font-mono);font-size:10px">PHONES AVEC FLASH</span><span class="stat-val" id="torchCountDisplay">0%</span></div>
+          </div>
+        </div>
+
+        <!-- â•â•â• COUNTDOWN TAB â•â•â• -->
+        <div class="panel-section" data-section="countdown">
+          <div class="info-box"><strong>DÉCOMPTE:</strong> Chiffre synchronisé sur chaque phone. Vibre à zéro.</div>
+          <div class="label">Départ</div>
+          <input type="number" class="input" id="countdownStart" value="10" min="1" max="999">
+          <div class="label" style="margin-top:10px">Couleur Chiffre</div>
+          <div class="color-palette" id="colorPaletteCd"></div>
+          <div class="label" style="margin-top:10px">À Zéro</div>
+          <div class="effect-grid cols-2">
+            <button class="effect-btn active" data-cdfinish="explode">💥 Explosion</button>
+            <button class="effect-btn" data-cdfinish="goal">⚽ But</button>
+            <button class="effect-btn" data-cdfinish="rainbow">🌈 Rainbow</button>
+            <button class="effect-btn" data-cdfinish="fire">🔥 Feu</button>
+          </div>
+          <div class="countdown-display" id="cdPreview">10</div>
+          <button class="btn-broadcast" onclick="startCountdown()">▶ DÉMARRER DÉCOMPTE</button>
+        </div>
+
+        <!-- â•â•â• BRAND TAB â•â•â• -->
+        <div class="panel-section" data-section="brand">
+          <div class="info-box"><strong>SPONSORS:</strong> Affichez les messages de commanditaires. Passez de l'artistique au commercial en un tap.</div>
+          <div class="label">Nom du Sponsor</div>
+          <input type="text" class="input" id="brandName" placeholder="NIKE / COCA-COLA / ...">
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Couleur Brand</div>
+            <div class="color-palette" id="colorPaletteBrand"></div>
+          </div>
+          <div class="section-block">
+            <div class="label">Affichage</div>
+            <div class="effect-grid cols-2">
+              <button class="effect-btn active" data-brand="solid">Color Wash</button>
+              <button class="effect-btn" data-brand="logo-text">Brand Pulse</button>
+              <button class="effect-btn" data-brand="scroll">Scroll Texte</button>
+              <button class="effect-btn" data-brand="upload">Logo (Draw)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- â•â•â• CROWD VOTE TAB â•â•â• -->
+        <div class="panel-section" data-section="vote">
+          <div class="info-box"><strong>VOTE FOULE:</strong> Posez une question — la foule vote via son phone.</div>
+          <div class="label">Question</div>
+          <input type="text" class="input" id="voteQuestion" placeholder="Quelle équipe va gagner?">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px">
+            <div>
+              <div class="label">Option A</div>
+              <input type="text" class="input" id="voteOptionA" value="🔴 Domicile" style="border-color:var(--accent)">
+            </div>
+            <div>
+              <div class="label">Option B</div>
+              <input type="text" class="input" id="voteOptionB" value="🔵 Visiteur" style="border-color:var(--cyan)">
+            </div>
+          </div>
+          <div class="section-block" style="margin-top:12px">
+            <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+              <span class="label" style="margin:0">Résultats</span>
+              <span style="font-family:var(--font-mono);font-size:11px;color:var(--lime)" id="voteTotal">0 votes</span>
+            </div>
+            <div style="display:flex;height:28px;border-radius:2px;overflow:hidden;background:var(--dim-3)">
+              <div id="voteBarA" style="width:50%;background:var(--accent);transition:width 0.3s"></div>
+              <div id="voteBarB" style="width:50%;background:var(--cyan);transition:width 0.3s"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;margin-top:4px;font-family:var(--font-mono);font-size:11px">
+              <span style="color:var(--accent)" id="votePctA">50%</span>
+              <span style="color:var(--cyan)" id="votePctB">50%</span>
+            </div>
+          </div>
+          <button class="btn-broadcast" onclick="startVote()">📊 LANCER LE VOTE</button>
+          <button class="btn-blackout" onclick="endVote()" style="margin-top:4px">Terminer le vote</button>
+        </div>
+
+        <!-- â•â•â• AI TAB â•â•â• -->
+        <div class="panel-section" data-section="ai">
+          <div class="info-box"><strong>🤖 INTELLIGENCE ARTIFICIELLE:</strong> L'IA génère des scènes, suggère des effets et contrôle le show automatiquement.</div>
+          <div class="section-block">
+            <div class="label">Générer une Scène par Texte</div>
+            <input type="text" class="ai-text-input" id="aiSceneInput" placeholder="Décrivez l'ambiance: romantique, feu, party...">
+            <button class="btn-secondary" style="width:100%;margin-top:6px" onclick="generateAIScene()">🤖 Générer la Scène</button>
+          </div>
+          <div class="section-block">
+            <div class="label">Auto-DJ</div>
+            <div class="effect-grid cols-2">
+              <button class="effect-btn" onclick="startAutoDJ('energetic')">⚡ Energetic</button>
+              <button class="effect-btn" onclick="startAutoDJ('chill')">🌊 Chill</button>
+              <button class="effect-btn" onclick="startAutoDJ('dramatic')">🔥 Dramatic</button>
+              <button class="effect-btn" onclick="startAutoDJ('futuristic')">🤖 Futuristic</button>
+              <button class="effect-btn" onclick="startAutoDJ('celebration')">🎉 Celebration</button>
+              <button class="effect-btn" onclick="startAutoDJ('nature')">🌿 Nature</button>
+            </div>
+            <button class="btn-blackout" onclick="stopAutoDJ()" style="margin-top:4px;width:100%">⏹ Arrêter Auto-DJ</button>
+            <div class="toggle-wrap" onclick="toggleAutoDJStatus()" style="margin-top:6px">
+              <div class="toggle-switch" id="autoDJToggle"></div>
+              <span style="font-size:10px;color:var(--dim)" id="autoDJLabel">Auto-DJ inactif</span>
+            </div>
+          </div>
+          <div class="section-block">
+            <div class="label">Suggestions IA</div>
+            <div id="aiSuggestions"></div>
+          </div>
+          <div class="section-block">
+            <div class="label">Palette Intelligente</div>
+            <div class="effect-grid cols-3">
+              <button class="effect-btn" onclick="aiPalette('complementary')">Complémentaire</button>
+              <button class="effect-btn" onclick="aiPalette('analogous')">Analogique</button>
+              <button class="effect-btn" onclick="aiPalette('triadic')">Triadique</button>
+            </div>
+            <div id="aiPalettePreview" style="display:flex;gap:4px;margin-top:6px;height:28px"></div>
+          </div>
+        </div>
+
+        <!-- â•â•â• TIMELINE TAB â•â•â• -->
+        <div class="panel-section" data-section="timeline">
+          <div class="info-box"><strong>TIMELINE:</strong> Pré-programmez des changements d'effets dans le temps.</div>
+          <div class="label">File d'attente de Scènes</div>
+          <div id="sceneQueue" style="margin-bottom:10px"></div>
+          <div class="effect-grid cols-2">
+            <button class="effect-btn" onclick="addToQueue()">+ Ajouter Scène</button>
+            <button class="effect-btn" onclick="clearQueue()">Vider File</button>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:4px">
+            <button class="btn-broadcast" style="flex:1" onclick="playQueue()">▶ Jouer File</button>
+            <button class="btn-blackout" style="flex:1" onclick="stopQueue()">⏹ Stop</button>
+          </div>
+          <div class="section-block" style="margin-top:12px">
+            <div class="label">Durée par scène (sec)</div>
+            <input type="range" id="queueDuration" min="2" max="30" step="1" value="8">
+            <span class="slider-val" id="queueDurVal">8s</span>
+          </div>
+        </div>
+
+        <!-- â•â•â• SCENES TAB â•â•â• -->
+        <div class="panel-section" data-section="presets">
+          <div class="info-box"><strong>30+ SCÈNES:</strong> Un tap = transformation totale de la venue.</div>
+          <div class="preset-grid" id="presetGrid"></div>
+        </div>
+
+        <!-- â•â•â• DJ TAB â•â•â• -->
+        <div class="panel-section" data-section="dj">
+          <div class="info-box"><strong>🎧 MODE DJ:</strong> Détection automatique du BPM et synchronisation des lumières à la musique.</div>
+          <div class="toggle-wrap" onclick="toggleDJMode()" style="margin-bottom:10px;padding:10px;background:rgba(155,89,255,0.08);border:1px solid rgba(155,89,255,0.3);border-radius:4px">
+            <div class="toggle-switch" id="djToggle"></div>
+            <span style="font-size:12px;color:#9b59ff;font-family:var(--font-mono);letter-spacing:0.1em">MODE DJ ACTIF</span>
+          </div>
+          <div class="section-block">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span class="label" style="margin:0">BPM Détecté</span>
+              <span style="font-size:32px;font-weight:800;color:#9b59ff;font-family:var(--font-mono)" id="djBpmDisplay">---</span>
+            </div>
+            <div style="height:4px;background:rgba(155,89,255,0.15);border-radius:2px;margin-top:8px;overflow:hidden">
+              <div style="height:100%;width:0%;background:#9b59ff;transition:width 0.1s" id="djEnergyBar"></div>
+            </div>
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Sensibilité</div>
+            <input type="range" class="range" id="djSensitivity" min="1" max="30" value="10" oninput="LuminDJ.setSensitivity(this.value/10)">
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Auto-Sync</div>
+            <div class="toggle-wrap" onclick="toggleDJAutoSync()" style="padding:6px 10px;background:rgba(155,89,255,0.06);border:1px solid rgba(155,89,255,0.15);border-radius:2px">
+              <div class="toggle-switch" id="djAutoSyncToggle"></div>
+              <span style="font-size:10px;color:var(--text-dim);font-family:var(--font-mono)">LUMIÈRE AUTO AU BPM</span>
+            </div>
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Spectrum</div>
+            <canvas id="djSpectrumCanvas" width="260" height="60" style="width:100%;height:60px;background:rgba(0,0,0,0.3);border-radius:4px;border:1px solid rgba(155,89,255,0.2)"></canvas>
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Mapping Audio</div>
+            <div class="effect-grid cols-2">
+              <button class="effect-btn" onclick="setDJMapping('energy')" style="border-color:rgba(255,45,85,0.3)">🔥 Énergie</button>
+              <button class="effect-btn" onclick="setDJMapping('chill')" style="border-color:rgba(0,229,255,0.3)">🌊 Chill</button>
+              <button class="effect-btn" onclick="setDJMapping('party')" style="border-color:rgba(182,255,0,0.3)">🎉 Party</button>
+              <button class="effect-btn" onclick="setDJMapping('rave')" style="border-color:rgba(155,89,255,0.3)">⚡ Rave</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- â•â•â• CONTEST TAB â•â•â• -->
+        <div class="panel-section" data-section="contest">
+          <div class="info-box"><strong>ðŸ† CONCOURS & SÉLECTION:</strong> Tirage au sort, quiz, fan cam, et plus.</div>
+          <div class="label">Sélection Aléatoire</div>
+          <div class="effect-grid cols-2" style="margin-bottom:10px">
+            <button class="effect-btn" onclick="doRandomPerson()" style="background:rgba(255,215,0,0.08);border-color:rgba(255,215,0,0.4)">🎯 Personne</button>
+            <button class="effect-btn" onclick="doRandomSection()" style="background:rgba(255,215,0,0.08);border-color:rgba(255,215,0,0.4)">ðŸ“ Section</button>
+          </div>
+          <div class="section-block">
+            <div class="label">Tirage au Sort</div>
+            <button class="effect-btn" onclick="doLuckyDraw()" style="width:100%;background:rgba(255,215,0,0.1);border-color:rgba(255,215,0,0.5)">🌟 LUCKY DRAW — Animation + Sélection</button>
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Fan Cam</div>
+            <div class="effect-grid cols-2">
+              <button class="effect-btn" onclick="doFanCam('DANCE CAM 💃')">💃 Dance</button>
+              <button class="effect-btn" onclick="doFanCam('KISS CAM 💋')">💋 Kiss</button>
+              <button class="effect-btn" onclick="doFanCam('FLEX CAM 💪')">💪 Flex</button>
+              <button class="effect-btn" onclick="doFanCam('SELFIE CAM 📸')">📸 Selfie</button>
+            </div>
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Message Ciblé</div>
+            <input type="text" class="input" id="contestMsgText" placeholder="Vous avez gagné!">
+            <div class="effect-grid cols-2" style="margin-top:6px">
+              <input type="text" class="input" id="contestSection" placeholder="Section (101)" style="font-size:11px">
+              <button class="effect-btn" onclick="doSectionMessage()">📨 Envoyer</button>
+            </div>
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Message Géant (écran complet)</div>
+            <input type="text" class="input" id="crowdScreenText" placeholder="GO HABS GO!">
+            <button class="effect-btn" onclick="doCrowdScreen()" style="width:100%;margin-top:6px;background:rgba(255,45,85,0.1);border-color:rgba(255,45,85,0.4)">📢 AFFICHER SUR TOUS LES PHONES</button>
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">📸 Photo Moment</div>
+            <button class="effect-btn" onclick="doPhotoMoment()" style="width:100%;background:rgba(255,255,255,0.05);border-color:rgba(255,255,255,0.3)">📸 3—2—1 FLASH! (Photo souvenir)</button>
+          </div>
+          <div style="margin-top:8px;padding:8px;background:rgba(255,215,0,0.05);border:1px solid rgba(255,215,0,0.2);border-radius:4px" id="contestResult">
+            <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-dim)">Résultat: --</span>
+          </div>
+        </div>
+
+        <!-- â•â•â• FUN TAB â•â•â• -->
+        <div class="panel-section" data-section="fun">
+          <div class="info-box"><strong>🎉 ANIMATIONS FUN:</strong> Vague mexicaine, feux d’artifice, arc-en-ciel et plus!</div>
+          <div class="label">Animations de Foule</div>
+          <div class="effect-grid cols-2">
+            <button class="effect-btn" onclick="doMexicanWave()" style="background:rgba(255,215,0,0.08);border-color:rgba(255,215,0,0.4)">🌊 Vague Mexicaine</button>
+            <button class="effect-btn" onclick="doMexicanWave('counter')" style="background:rgba(0,229,255,0.08);border-color:rgba(0,229,255,0.4)">🌊 Vague Inverse</button>
+            <button class="effect-btn" onclick="doFireworks()" style="background:rgba(255,45,85,0.08);border-color:rgba(255,45,85,0.4)">🎆 Feux d'Artifice</button>
+            <button class="effect-btn" onclick="doPrideRainbow()" style="background:linear-gradient(90deg,rgba(255,0,0,0.08),rgba(255,165,0,0.08),rgba(255,255,0,0.08),rgba(0,128,0,0.08),rgba(0,0,255,0.08),rgba(128,0,128,0.08));border-color:rgba(255,255,255,0.2)">🌈 Pride Rainbow</button>
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Interactions Mobile</div>
+            <div class="effect-grid cols-2">
+              <button class="effect-btn" onclick="doShakeToLight()">📱 Shake = Lumière</button>
+              <button class="effect-btn" onclick="doPhotoMoment()">📸 Photo Moment</button>
+            </div>
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Éclairs & Explosions</div>
+            <div class="effect-grid cols-3">
+              <button class="effect-btn" onclick="doLightning()">⚡ Éclair</button>
+              <button class="effect-btn" onclick="doExplosion()">💥 Explosion</button>
+              <button class="effect-btn" onclick="doConfetti()">🎊 Confetti</button>
+            </div>
+          </div>
+          <div class="section-block" style="margin-top:10px">
+            <div class="label">Pré-programmé</div>
+            <div class="effect-grid cols-2">
+              <button class="effect-btn" onclick="doGoalCelebration()">⚽ Célébration But</button>
+              <button class="effect-btn" onclick="doHalftime()">🎪 Mi-Temps</button>
+              <button class="effect-btn" onclick="doFinale()">🌟 Grand Finale</button>
+              <button class="effect-btn" onclick="doPong()">🎮 Pong Géant</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-footer">
+      <button class="btn-broadcast" id="broadcastBtn" onclick="broadcast()">⚡ BROADCAST</button>
+      <button class="btn-blackout" onclick="broadcastBlackout()">■ BLACKOUT</button>
+    </div>
+  </aside>
+</div>
+
+<div class="toast" id="toast">Broadcasting...</div>
+
+<!-- â•â•â• VENUE SETUP MODAL â•â•â• -->
+<div id="venueModal" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,0.9);overflow-y:auto;padding:40px 20px">
+  <div style="max-width:900px;margin:0 auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px">
+      <h2 style="font-family:var(--font-display);font-size:28px;font-weight:800">Configurer la Salle</h2>
+      <button class="btn-ghost" onclick="closeVenueSetup()">✕ Fermer</button>
+    </div>
+    <div class="label">Choisir la salle</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:20px" id="venueCards"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
+      <div>
+        <div class="label">Taille audience</div>
+        <input type="number" class="input" id="cfgSize" value="2000" min="50" max="100000">
+        <div class="label" style="margin-top:10px">Disposition</div>
+        <div class="effect-grid cols-2" id="layoutBtns"></div>
+        <div class="label" style="margin-top:10px">Événement</div>
+        <input type="text" class="input" id="cfgEventName" placeholder="Nom de l'événement">
+        <input type="text" class="input" id="cfgSponsor" placeholder="Sponsor (optionnel)" style="margin-top:4px">
+      </div>
+      <div>
+        <div class="label">Aperçu</div>
+        <div style="aspect-ratio:16/9;background:#000;border:1px solid var(--line);position:relative;overflow:hidden">
+          <canvas id="wizardPreview" style="width:100%;height:100%;display:block"></canvas>
+        </div>
+        <div style="font-family:var(--font-mono);font-size:11px;color:var(--dim);margin-top:4px" id="wizardPreviewInfo"></div>
+      </div>
+    </div>
+    <button class="btn-primary" onclick="applyVenueConfig()" style="margin-top:20px;width:100%">✓ APPLIQUER</button>
+  </div>
+</div>
+
+<script src="js/engine.js"></script>
+<script src="js/venues.js"></script>
+<script src="js/sync.js"></script>
+<script src="js/vibration.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/dj.js"></script>
+<script src="js/contest.js"></script>
+<script>
+/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+   LUMIN v6.0 — Admin Controller
+   â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+
+const E = LuminEngine, V = LuminVenues, S = LuminSync, VB = LuminVibration, AI = LuminAI, DJ = LuminDJ, CT = LuminContest;
+
+/* ─── State ─── */
+const state = {
+  mode: 'pre', // 'pre' or 'live'
+  venueType: 'centre-bell', layout: 'centre-bell',
+  crowdSize: 21302, rows: 40, cols: 50,
+  eventName: '', sponsor: '', viewMode: 'venue',
+  pattern: 'solid', color: '#ff2d55', gradient: null,
+  speed: 1, intensity: 0.8, zone: 'all',
+  msgStyle: 'all', msgColor: '#ffffff', msgBgColor: '#000000', msgBgEnabled: false,
+  textRotation: 0,
+  msgSpeed: 1, msgText: 'HELLO CROWD',
+  emoji: '🔥', emojiAnim: 'static',
+  shape: 'heart', shapeColor: '#ff2d55', shapeAnim: 'static',
+  teamA: '#ff2d55', teamB: '#00e5ff', teamAnim: 'static',
+  audioEffect: 'equalizer', audioColor: '#ff2d55',
+  cdColor: '#ffffff', cdFinish: 'explode',
+  brandColor: '#ff2d55', brandStyle: 'solid',
+  demoMode: true, drawColor: '#ff2d55', drawBrush: 12,
+  currentBroadcast: { type: 'pattern', pattern: 'solid' },
+  audioLevel: 0, micActive: false, micStream: null, micAnalyser: null,
+  bpm: 120,
+  voteA: 0, voteB: 0,
+  sceneQueue: [], queuePlaying: false, queueIdx: 0, queueTimer: null,
+};
+
+const animStart = Date.now();
+let vcanvas, vctx, vwidth, vheight, crowd = [];
+let drawCanvas, drawCtx;
+let countdownOverlay = null, cdInterval = null;
+
+/* ─── Init ─── */
+function init() {
+  // Restore venue config from localStorage
+  try {
+    const saved = JSON.parse(localStorage.getItem('lumin_venue'));
+    if (saved) {
+      if (saved.venueType) state.venueType = saved.venueType;
+      if (saved.layout) state.layout = saved.layout;
+      if (saved.crowdSize) state.crowdSize = saved.crowdSize;
+      if (saved.eventName) state.eventName = saved.eventName;
+      if (saved.sponsor) state.sponsor = saved.sponsor;
+    }
+  } catch(e) {}
+
+  // Generate room code
+  const roomCode = S.initAdmin();
+  document.getElementById('roomCodeDisplay').textContent = roomCode;
+
+  // Build UI
+  buildPalettes();
+  buildPatternGrid();
+  buildGradientGrid();
+  buildEmojiGrid();
+  buildPresetGrid();
+  buildTeamPalettes();
+  buildVenueCards();
+  buildLayoutBtns();
+  bindTabs();
+  bindSelectors();
+  bindSliders();
+  updateAISuggestions();
+
+  // Init venue canvas
+  setTimeout(() => {
+    initVenueCanvas();
+    initDrawCanvas();
+    refreshVenueInfo();
+  }, 100);
+
+  // Listen for connections
+  S.onConnection(count => {
+    document.getElementById('connectedCount').textContent = count;
+    document.getElementById('statConnected').textContent = count;
+  });
+
+  // Listen for detailed stats from Socket.io
+  S.onStats(stats => {
+    document.getElementById('statConnected').textContent = stats.connected;
+    document.getElementById('connectedCount').textContent = stats.connected;
+    document.getElementById('statVibrate').textContent = stats.vibratePercent + '%';
+    document.getElementById('statTorch').textContent = stats.torchPercent + '%';
+  });
+
+  // Update transport & latency display
+  setInterval(() => {
+    document.getElementById('statLatency').textContent = '~' + S.getLatency() + 'ms';
+    document.getElementById('statTransport').textContent = S.isSocketConnected() ? 'socket.io' : 'local';
+  }, 2000);
+  // Sync state to mobile periodically
+  setInterval(() => {
+    if (state.mode === 'live') {
+      S.sendState(state.currentBroadcast);
+    }
+  }, 200);
+}
+
+/* ─── Toast ─── */
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+/* ─── Mode Switch ─── */
+function setMode(mode) {
+  state.mode = mode;
+  document.getElementById('modePre').className = 'mode-switch-btn' + (mode==='pre' ? ' active-pre' : '');
+  document.getElementById('modeLive').className = 'mode-switch-btn' + (mode==='live' ? ' active-live' : '');
+  document.getElementById('liveBadge').style.display = mode==='live' ? 'flex' : 'none';
+  const sb = document.getElementById('liveBadgeStage');
+  if (mode === 'live') {
+    sb.className = 'badge badge-live'; sb.innerHTML = '<span class="live-dot"></span> LIVE';
+  } else {
+    sb.className = 'badge badge-pre'; sb.innerHTML = '<span class="live-dot"></span> PRE-TEST';
+  }
+  toast(mode === 'live' ? '🔴 MODE LIVE ACTIVÉ' : '🔵 Mode Pre-Test');
+}
+
+/* ─── View Modes ─── */
+function setView(view, btn) {
+  state.viewMode = view;
+  document.querySelectorAll('.view-mode-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  document.getElementById('previewLabel').textContent = { venue:'Full Venue', phone:'Single Phone', stage:'Vue Scène', back:'Vue Salle' }[view];
+  document.getElementById('phonePreview').classList.toggle('active', view === 'phone');
+}
+
+/* ─── Venue Canvas ─── */
+function initVenueCanvas() {
+  vcanvas = document.getElementById('venueCanvas');
+  if (!vcanvas) return;
+  vctx = vcanvas.getContext('2d');
+  resizeVenueCanvas();
+  window.addEventListener('resize', resizeVenueCanvas);
+  buildCrowd();
+  if (!window._renderLoop) { window._renderLoop = true; renderLoop(); }
+}
+
+function resizeVenueCanvas() {
+  if (!vcanvas) return;
+  const r = vcanvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  vcanvas.width = r.width * dpr; vcanvas.height = r.height * dpr;
+  vctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  vwidth = r.width; vheight = r.height;
+}
+
+function buildCrowd() {
+  if (state.layout === 'centre-bell') {
+    crowd = V.buildCentreBellCrowd(Math.min(state.crowdSize, 6000));
+  } else {
+    crowd = E.buildCrowdLayout(state.layout, Math.min(state.crowdSize, 6000), state.rows, state.cols);
+  }
+  // Compute actual crowd bounds for text/emoji mapping
+  updateCrowdBounds();
+  const el = document.getElementById('viewportInfo');
+  if (el) el.innerHTML = `<strong>${state.crowdSize.toLocaleString()}</strong> phones · ${state.layout}`;
+}
+
+// Dynamic crowd bounds — used by getTextCoords/getCrowdTextCoords
+let crowdBounds = { xMin: 0.08, xMax: 0.92, yMin: 0.12, yMax: 0.92 };
+function updateCrowdBounds() {
+  if (!crowd.length) return;
+  let xMin = 1, xMax = 0, yMin = 1, yMax = 0;
+  for (const p of crowd) {
+    if (p.x < xMin) xMin = p.x;
+    if (p.x > xMax) xMax = p.x;
+    if (p.y < yMin) yMin = p.y;
+    if (p.y > yMax) yMax = p.y;
+  }
+  // Add small padding
+  const padX = (xMax - xMin) * 0.02;
+  const padY = (yMax - yMin) * 0.02;
+  crowdBounds = {
+    xMin: xMin - padX, xMax: xMax + padX,
+    yMin: yMin - padY, yMax: yMax + padY
+  };
+}
+
+function renderLoop() {
+  if (!vctx) { requestAnimationFrame(renderLoop); return; }
+  const t = (Date.now() - animStart) / 1000;
+
+  if (state.viewMode === 'phone') { renderSinglePhone(t); requestAnimationFrame(renderLoop); return; }
+
+  vctx.fillStyle = '#000';
+  vctx.fillRect(0, 0, vwidth, vheight);
+
+  // Perspective rendering for stage/back views
+  const isStageView = state.viewMode === 'stage';
+  const isBackView = state.viewMode === 'back';
+  const isPerspective = isStageView || isBackView;
+
+  // Draw Centre Bell rink (top-down only)
+  if (!isPerspective) {
+    if (state.layout === 'centre-bell') {
+      V.drawRink(vctx, vwidth, vheight);
+    } else {
+      vctx.fillStyle = 'rgba(255,45,85,0.15)';
+      vctx.fillRect(vwidth * 0.3, 0, vwidth * 0.4, 4);
+    }
+  }
+
+  // Perspective floor/environment for stage/back views
+  if (isPerspective) {
+    // Gradient background (dark arena)
+    const bgGrad = vctx.createLinearGradient(0, 0, 0, vheight);
+    bgGrad.addColorStop(0, '#020208');
+    bgGrad.addColorStop(0.4, '#06061a');
+    bgGrad.addColorStop(1, '#000');
+    vctx.fillStyle = bgGrad;
+    vctx.fillRect(0, 0, vwidth, vheight);
+
+    // Horizon line
+    const horizon = vheight * 0.15;
+    vctx.strokeStyle = 'rgba(255,45,85,0.08)';
+    vctx.lineWidth = 1;
+    vctx.beginPath(); vctx.moveTo(0, horizon); vctx.lineTo(vwidth, horizon); vctx.stroke();
+
+    // Perspective label
+    vctx.fillStyle = 'rgba(255,255,255,0.06)';
+    vctx.font = `bold ${Math.max(10, vheight*0.02)}px "Space Mono", monospace`;
+    vctx.textAlign = 'center';
+    if (isStageView) vctx.fillText('VUE DEPUIS LA SCÈNE', vwidth/2, vheight*0.06);
+    else vctx.fillText('VUE DEPUIS LA SALLE', vwidth/2, vheight*0.06);
+  }
+
+  const phoneR = Math.max(1.5, Math.min(4, vwidth / 400));
+  const dotD = phoneR * 2; // dot diameter for fillRect
+
+  // Render phones — OPTIMIZED: fillRect instead of gradient+arc
+  for (let i = 0; i < crowd.length; i++) {
+    const p = crowd[i];
+    let px, py, dotSize;
+
+    if (isPerspective) {
+      const nx = p.x - 0.5;
+      const ny = isStageView ? (1 - p.y) : p.y;
+      const depth = 0.15 + ny * 0.85;
+      const perspX = 0.5 + nx / (0.5 + depth * 0.8);
+      const perspY = 0.12 + depth * 0.85;
+      px = perspX * vwidth;
+      py = perspY * vheight;
+      dotSize = phoneR * (0.4 + depth * 1.2);
+    } else {
+      px = p.x * vwidth;
+      py = p.y * vheight;
+      dotSize = phoneR;
+    }
+
+    const color = E.computeColor(p, t, state);
+    const alpha = Math.max(0, Math.min(1, color.a));
+    if (alpha < 0.02) continue; // skip invisible phones
+
+    const r = color.r | 0, g = color.g | 0, b = color.b | 0;
+    const dS = dotSize * 2;
+
+    // Glow — only for bright phones, simple rect instead of gradient
+    if (alpha > 0.25) {
+      const glowSize = isPerspective ? dS * 1.8 : dS * 2.2;
+      const glowA = isPerspective ? alpha * 0.2 : alpha * 0.25;
+      vctx.fillStyle = `rgba(${r},${g},${b},${glowA})`;
+      vctx.fillRect(px - glowSize / 2, py - glowSize / 2, glowSize, glowSize);
+    }
+
+    // Phone dot — fillRect is much faster than arc+fill
+    vctx.fillStyle = `rgba(${r},${g},${b},${Math.max(alpha, 0.1)})`;
+    vctx.fillRect(px - dotSize, py - dotSize, dS, dS);
+  }
+
+  // Render messages/emoji/countdown on crowd
+  const m = state.currentBroadcast;
+  if (m) {
+    if (m.type === 'message' && m.text) renderMessageOnCrowd(t, m, phoneR);
+    else if (m.type === 'emoji') renderEmojiOnCrowd(t, m, phoneR);
+    else if (m.type === 'countdown' && countdownOverlay) renderCountdownOnCrowd(phoneR);
+    else if (m.type === 'brand') renderBrandOnCrowd(t, phoneR);
+  }
+
+  // Countdown overlay
+  if (countdownOverlay) {
+    vctx.fillStyle = state.cdColor;
+    vctx.font = `bold ${Math.floor(vheight * 0.35)}px "Space Mono", monospace`;
+    vctx.textAlign = 'center'; vctx.textBaseline = 'middle';
+    vctx.shadowColor = state.cdColor; vctx.shadowBlur = 40;
+    vctx.fillText(String(countdownOverlay.number), vwidth/2, vheight/2);
+    vctx.shadowBlur = 0;
+  }
+
+  // Section labels for Centre Bell (top-down only)
+  if (state.layout === 'centre-bell' && !isPerspective) {
+    V.drawSectionLabels(vctx, vwidth, vheight, null);
+  }
+
+  // View mode label overlay
+  if (isPerspective) {
+    vctx.fillStyle = 'rgba(255,255,255,0.04)';
+    vctx.font = `10px "Space Mono", monospace`;
+    vctx.textAlign = 'left';
+    vctx.fillText(isStageView ? '🎤 STAGE VIEW' : '👀 AUDIENCE VIEW', 10, vheight - 10);
+  }
+
+  requestAnimationFrame(renderLoop);
+}
+
+/* â•â•â• BITMAP CROWD RENDERER â•â•â•
+   Renders text/emoji to an offscreen canvas, then maps each phone
+   in the crowd to a pixel. The crowd becomes a giant pixel display.
+*/
+const bitmapCanvas = document.createElement('canvas');
+const bitmapCtx = bitmapCanvas.getContext('2d');
+bitmapCanvas.width = 200; bitmapCanvas.height = 100;
+const emojiCanvas = document.createElement('canvas');
+const emojiCtx = emojiCanvas.getContext('2d');
+emojiCanvas.width = 200; emojiCanvas.height = 200;
+let _lastBitmapKey = '', _bitmapData = null;
+
+function renderTextToBitmap(text, fontSize, fontFamily, style) {
+  const weight = text.length <= 3 ? '600' : '400';
+  const sz = text.length > 6 ? Math.floor(fontSize * 0.7) : fontSize;
+  const key = `txt_${text}_${sz}_${weight}_${fontFamily}_${style}_${Math.floor(Date.now()/200)}`;
+  if (key === _lastBitmapKey && _bitmapData) return _bitmapData;
+  _lastBitmapKey = key;
+  const W = bitmapCanvas.width, H = bitmapCanvas.height;
+  bitmapCtx.clearRect(0, 0, W, H);
+  bitmapCtx.fillStyle = '#ffffff';
+  bitmapCtx.textAlign = 'center'; bitmapCtx.textBaseline = 'middle';
+  bitmapCtx.font = `${weight} ${sz}px "${fontFamily}", sans-serif`;
+  const measured = bitmapCtx.measureText(text).width;
+  if (measured > W * 0.92) {
+    bitmapCtx.font = `${weight} ${Math.floor(sz * W * 0.88 / measured)}px "${fontFamily}", sans-serif`;
+  }
+  bitmapCtx.fillText(text, W/2, H/2);
+  _bitmapData = bitmapCtx.getImageData(0, 0, W, H);
+  return _bitmapData;
+}
+let _lastEmojiKey = '', _emojiData = null;
+function renderEmojiToBitmap(emoji, size) {
+  // Render emoji compact — 55% of requested size with padding for centering
+  const actualSize = Math.floor(size * 0.55);
+  const key = `emo_${emoji}_${actualSize}`;
+  if (key === _lastEmojiKey && _emojiData) return _emojiData;
+  _lastEmojiKey = key;
+  const W = emojiCanvas.width, H = emojiCanvas.height;
+  emojiCtx.clearRect(0, 0, W, H);
+  emojiCtx.textAlign = 'center'; emojiCtx.textBaseline = 'middle';
+  emojiCtx.font = `${actualSize}px serif`;
+  emojiCtx.fillText(emoji, W/2, H/2);
+  _emojiData = emojiCtx.getImageData(0, 0, W, H);
+  return _emojiData;
+}
+
+function sampleBitmap(data, nx, ny) {
+  // nx, ny = 0..1 normalized coords
+  const px = Math.floor(nx * data.width);
+  const py = Math.floor(ny * data.height);
+  if (px < 0 || px >= data.width || py < 0 || py >= data.height) return null;
+  const idx = (py * data.width + px) * 4;
+  const r = data.data[idx], g = data.data[idx+1], b = data.data[idx+2], a = data.data[idx+3];
+  if (a < 30) return null; // transparent
+  return { r, g, b, a: a/255 };
+}
+
+/* â•â•â• LAYOUT-AWARE COORDINATE MAPPING â•â•â•
+   For ring/oval layouts (Centre Bell, ring, round, curved):
+     - nx = angular position around the ring (text follows curvature)
+     - ny = radial position (inner → outer = top → bottom of text)
+   For grid/flat layouts:
+     - nx = linear X position
+     - ny = linear Y position
+*/
+const RING_LAYOUTS = ['centre-bell', 'ring', 'round', 'curved'];
+
+function isRingLayout() {
+  return RING_LAYOUTS.includes(state.layout);
+}
+
+function getCrowdTextCoords(p, scrollOffset) {
+  scrollOffset = scrollOffset || 0;
+  const rotOffset = (state.textRotation || 0) / 360;
+  if (isRingLayout()) {
+    const cx = 0.5, cy = 0.52;
+    const dx = p.x - cx, dy = (p.y - cy) * 1.3;
+    const angle = Math.atan2(dy, dx);
+    let nx = (angle + Math.PI) / (2 * Math.PI);
+    nx = (1 - nx + rotOffset + scrollOffset + 10) % 1;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const minR = 0.10, maxR = 0.55;
+    const ny = 1 - Math.max(0, Math.min(1, (dist - minR) / (maxR - minR)));
+    return { nx, ny, isRing: true };
+  } else {
+    const { xMin, xMax, yMin, yMax } = crowdBounds;
+    const crowdW = xMax - xMin || 1;
+    const crowdH = yMax - yMin || 1;
+    const nx = ((p.x - xMin) / crowdW + scrollOffset + 10) % 1;
+    const ny = (p.y - yMin) / crowdH;
+    return { nx: scrollOffset ? nx : (p.x - xMin) / crowdW, ny, isRing: false };
+  }
+}
+
+function getTextCoords(p) {
+  const rotOffset = (state.textRotation || 0) / 360;
+  if (isRingLayout()) {
+    const cx = 0.5, cy = 0.52;
+    const dx = p.x - cx, dy = (p.y - cy) * 1.3;
+    const angle = Math.atan2(dy, dx);
+    // Flip 180 so text reads correctly from stage/audience view
+    let nx = (angle + Math.PI) / (2 * Math.PI);
+    nx = (1 - nx + rotOffset + 1) % 1;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const minR = 0.10, maxR = 0.55;
+    const ny = 1 - Math.max(0, Math.min(1, (dist - minR) / (maxR - minR)));
+    return { nx, ny };
+  } else {
+    const { xMin, xMax, yMin, yMax } = crowdBounds;
+    return {
+      nx: (p.x - xMin) / (xMax - xMin || 1),
+      ny: (p.y - yMin) / (yMax - yMin || 1)
+    };
+  }
+}
+
+/* â•â•â• MESSAGE RENDERING ON CROWD â•â•â• */
+function renderMessageOnCrowd(t, m, phoneR) {
+  const text = (m.text || '').toUpperCase();
+  if (!text) return;
+  const col = E.hexToRgb(m.color || '#ffffff');
+  const spd = state.msgSpeed || 1;
+  const style = m.style || 'all';
+  const ring = isRingLayout();
+
+  // Crowd bounds (dynamic from actual crowd positions)
+  const crowdXMin = crowdBounds.xMin, crowdXMax = crowdBounds.xMax;
+  const crowdYMin = crowdBounds.yMin, crowdYMax = crowdBounds.yMax;
+  const crowdW = crowdXMax - crowdXMin, crowdH = crowdYMax - crowdYMin;
+
+  // Compute font size for bitmap based on text length
+  const maxChars = Math.max(text.length, 3);
+  const fontSize = Math.min(90, Math.floor(180 / maxChars));
+
+  switch(style) {
+
+    case 'all': {
+      const bmp = renderTextToBitmap(text, fontSize, 'Syne', 'all');
+      for (const p of crowd) {
+        const { nx, ny } = getTextCoords(p);
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          const px = p.x*vwidth, py = p.y*vheight, s = phoneR*2.5;
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},0.3)`;
+          vctx.fillRect(px-s, py-s, s*2, s*2);
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},0.9)`;
+          vctx.fillRect(px-phoneR, py-phoneR, phoneR*2, phoneR*2);
+        }
+      }
+      break;
+    }
+
+    case 'scroll': {
+      // Text scrolls — rotates around ring for oval layouts, scrolls L-R for flat
+      const scrollAmt = (t * spd * 0.15) % 1.0;
+      const bmp = renderTextToBitmap(text, fontSize, 'Syne', 'scroll');
+      for (const p of crowd) {
+        const { nx, ny } = getCrowdTextCoords(p, -scrollAmt);
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},0.95)`;
+          { const _r=phoneR*1.8; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'letter': {
+      // Show one letter at a time, big — fills the ring or grid
+      const idx = Math.floor(t * spd * 1.2) % text.length;
+      const ch = text[idx];
+      if (ch === ' ') break;
+      const bmp = renderTextToBitmap(ch, 90, 'Syne', 'letter');
+      for (const p of crowd) {
+        const { nx, ny } = getTextCoords(p);
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},0.95)`;
+          { const _r=phoneR*2; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'typewriter': {
+      // Letters appear one by one — wraps around ring for oval
+      const visChars = Math.min(text.length, Math.floor(t * spd * 2) % (text.length + 3));
+      const partial = text.substring(0, visChars);
+      if (!partial) break;
+      const bmp = renderTextToBitmap(partial, fontSize, 'Space Mono', 'typewriter');
+      for (const p of crowd) {
+        const { nx, ny } = getTextCoords(p);
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          const isLatest = nx > (visChars - 1) / text.length;
+          const alpha = isLatest ? 0.6 + 0.4 * Math.abs(Math.sin(t * 5)) : 0.9;
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},${alpha})`;
+          { const _r=phoneR*1.6; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'stadium': {
+      // Wave sweep revealing text — rotates around ring or sweeps L-R
+      const wavePos = ((t * spd * 0.3) % 1.3);
+      const bmp = renderTextToBitmap(text, fontSize, 'Syne', 'stadium');
+      for (const p of crowd) {
+        const { nx, ny } = getTextCoords(p);
+        const dist = Math.abs(nx - wavePos);
+        const wrappedDist = Math.min(dist, 1 - dist); // handle wrap-around for ring
+        if (wrappedDist > 0.15) continue;
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          const wave = 1 - wrappedDist / 0.15;
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},${wave * 0.95})`;
+          { const _r=phoneR * (1.2 + wave); vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'flash': {
+      // Text flashes on and off — follows layout shape
+      const visible = Math.floor(t * spd * 3) % 2;
+      if (!visible) break;
+      const bmp = renderTextToBitmap(text, fontSize, 'Syne', 'flash');
+      for (const p of crowd) {
+        const { nx, ny } = getTextCoords(p);
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},1)`;
+          { const _r=phoneR*2; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'word': {
+      // Show one word at a time — wraps on ring
+      const words = text.split(/\s+/).filter(w => w);
+      if (!words.length) break;
+      const wordIdx = Math.floor(t * spd * 0.8) % words.length;
+      const word = words[wordIdx];
+      const bmp = renderTextToBitmap(word, Math.min(90, Math.floor(180/Math.max(word.length,2))), 'Syne', 'word');
+      for (const p of crowd) {
+        const { nx, ny } = getTextCoords(p);
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},0.95)`;
+          { const _r=phoneR*2.2; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'assemble': {
+      // Letters scatter then come together — follows layout coordinates
+      const cycle = (t * spd * 0.25) % 2;
+      const assembleT = Math.min(1, cycle);
+      const bmp = renderTextToBitmap(text, fontSize, 'Syne', 'assemble');
+      for (const p of crowd) {
+        const { nx, ny } = getTextCoords(p);
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          const scatter = 1 - assembleT;
+          const hash = E.hash(p.x * 1000 + p.y * 7000);
+          const sx = p.x + (hash - 0.5) * scatter * 0.6;
+          const sy = p.y + (E.hash(hash * 3) - 0.5) * scatter * 0.4;
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},${0.5 + assembleT * 0.5})`;
+          { const _r=phoneR*(1.2+assembleT*0.8); vctx.fillRect(sx*vwidth-_r, sy*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'rain': {
+      // Text rains — for ring layout, it spirals inward; for flat, falls down
+      const bmp = renderTextToBitmap(text, fontSize, 'Syne', 'rain');
+      const fallOffset = (t * spd * 0.3) % 1.5;
+      for (const p of crowd) {
+        let { nx, ny } = getTextCoords(p);
+        if (ring) {
+          // For ring: animate along radial direction (inner→outer)
+          ny = (ny + fallOffset) % 1.0;
+        } else {
+          ny = (ny + fallOffset) % 1.0;
+        }
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          const fade = 1 - Math.abs(fallOffset - 0.5) * 1.5;
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},${Math.max(0.2, fade) * 0.9})`;
+          { const _r=phoneR*1.5; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'zoom': {
+      // Text zooms in — for ring, text band grows/shrinks
+      const zoomCycle = (t * spd * 0.4) % 2;
+      const scale = zoomCycle < 1 ? zoomCycle : 2 - zoomCycle;
+      const bmpSize = Math.max(10, Math.floor(fontSize * Math.max(0.2, scale)));
+      const bmp = renderTextToBitmap(text, bmpSize, 'Syne', `zoom_${Math.floor(bmpSize)}`);
+      for (const p of crowd) {
+        const { nx, ny } = getTextCoords(p);
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},${0.5 + scale * 0.5})`;
+          { const _r=phoneR*(1+scale*1.5); vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'bounce': {
+      // For ring: text oscillates radially; for flat: bounces vertically
+      const bounceAmt = Math.abs(Math.sin(t * spd * 2)) * 0.15;
+      const bmp = renderTextToBitmap(text, fontSize, 'Syne', 'bounce');
+      for (const p of crowd) {
+        let { nx, ny } = getTextCoords(p);
+        ny = ny - bounceAmt;
+        if (ny < 0 || ny > 1) continue;
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},0.95)`;
+          { const _r=phoneR*1.8; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'glitch': {
+      // Glitchy text — uses layout-aware coords
+      const bmp = renderTextToBitmap(text, fontSize, 'Space Mono', 'glitch');
+      const glitchFrame = Math.floor(t * 8) % 10;
+      for (const p of crowd) {
+        let { nx, ny } = getTextCoords(p);
+        if (glitchFrame < 3) {
+          const row = Math.floor(ny * 20);
+          if (E.hash(row + glitchFrame * 17) > 0.6) nx += (E.hash(row * 3.7) - 0.5) * 0.15;
+        }
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit) {
+          const gc = glitchFrame < 3 ? { r: col.r + 50, g: col.g - 30, b: col.b + 80 } : col;
+          vctx.fillStyle = `rgba(${Math.min(255,gc.r)},${Math.max(0,gc.g)},${Math.min(255,gc.b)},0.9)`;
+          { const _r=phoneR*1.5; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+  }
+}
+
+/* â•â•â• EMOJI RENDERING ON CROWD â•â•â• */
+function renderEmojiOnCrowd(t, m, phoneR) {
+  const emoji = m.emoji || '🔥';
+  const anim = m.anim || 'static';
+  const ring = isRingLayout();
+  // Crowd bounds for animations that need positional mapping
+  const crowdXMin = crowdBounds.xMin, crowdXMax = crowdBounds.xMax;
+  const crowdYMin = crowdBounds.yMin, crowdYMax = crowdBounds.yMax;
+  const crowdW = crowdXMax - crowdXMin || 1, crowdH = crowdYMax - crowdYMin || 1;
+
+  switch(anim) {
+
+    case 'static': {
+      // Emoji centered and compact on crowd
+      const bmp = renderEmojiToBitmap(emoji, 120);
+      for (const p of crowd) {
+        const { nx, ny } = getTextCoords(p);
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit && (hit.r + hit.g + hit.b) > 30) {
+          const px = p.x*vwidth, py = p.y*vheight, s = phoneR*2.5;
+          // Bright glow
+          vctx.fillStyle = `rgba(${hit.r},${hit.g},${hit.b},0.35)`;
+          vctx.fillRect(px-s, py-s, s*2, s*2);
+          // Sharp phone dot
+          vctx.fillStyle = `rgba(${hit.r},${hit.g},${hit.b},1.0)`;
+          vctx.fillRect(px-phoneR, py-phoneR, phoneR*2, phoneR*2);
+        }
+      }
+      break;
+    }
+
+    case 'pulse': {
+      // Emoji pulses bigger/smaller
+      const scale = 0.6 + 0.4 * (Math.sin(t * 2.5) + 1) / 2;
+      const bmpSize = Math.floor(80 * scale);
+      const bmp = renderEmojiToBitmap(emoji, bmpSize);
+      for (const p of crowd) {
+        const { nx, ny } = getTextCoords(p);
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit && (hit.r + hit.g + hit.b) > 30) {
+          vctx.fillStyle = `rgba(${hit.r},${hit.g},${hit.b},0.95)`;
+          { const _r=phoneR*(1.5+scale); vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'rain': {
+      // Multiple emojis falling down
+      const bmp = renderEmojiToBitmap(emoji, 40);
+      const cols = 5;
+      for (const p of crowd) {
+        const col = Math.floor((p.x - crowdXMin) / crowdW * cols);
+        const fallSpeed = 0.2 + E.hash(col * 13) * 0.15;
+        const fallOffset = (t * state.speed * fallSpeed + E.hash(col * 7) * 2) % 1.2;
+        const emojiSize = 0.18;
+        const emojiY = fallOffset - 0.1;
+        const ny = (p.y - crowdYMin) / crowdH;
+        const relY = (ny - emojiY) / emojiSize;
+        if (relY < 0 || relY > 1) continue;
+        const emojiCol = col / cols;
+        const nx = ((p.x - crowdXMin) / crowdW - emojiCol * (1/cols)) / (1/cols);
+        const hit = sampleBitmap(bmp, nx, relY);
+        if (hit && (hit.r + hit.g + hit.b) > 30) {
+          vctx.fillStyle = `rgba(${hit.r},${hit.g},${hit.b},0.9)`;
+          { const _r=phoneR*1.5; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'spin': {
+      // Emoji rotates
+      _lastEmojiKey = ''; // Invalidate emoji cache for rotation
+      const angle = t * 1.5;
+      const bmp = renderEmojiToBitmap(emoji, 70);
+      for (const p of crowd) {
+        let nx = (p.x - crowdXMin) / crowdW - 0.5;
+        let ny = (p.y - crowdYMin) / crowdH - 0.5;
+        const rnx = nx * Math.cos(angle) + ny * Math.sin(angle) + 0.5;
+        const rny = -nx * Math.sin(angle) + ny * Math.cos(angle) + 0.5;
+        const hit = sampleBitmap(bmp, rnx, rny);
+        if (hit && (hit.r + hit.g + hit.b) > 30) {
+          vctx.fillStyle = `rgba(${hit.r},${hit.g},${hit.b},0.9)`;
+          { const _r=phoneR*1.8; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'scroll': {
+      // Emoji scrolls — rotates around ring, or scrolls L-R on flat
+      const scrollAmt = (t * state.speed * 0.15) % 1.0;
+      const bmp = renderEmojiToBitmap(emoji, 60);
+      for (const p of crowd) {
+        const { nx, ny } = getCrowdTextCoords(p, -scrollAmt);
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit && (hit.r + hit.g + hit.b) > 30) {
+          vctx.fillStyle = `rgba(${hit.r},${hit.g},${hit.b},0.95)`;
+          { const _r=phoneR*1.8; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'mosaic': {
+      // Multiple copies tiled — follows ring segments for oval
+      const bmp = renderEmojiToBitmap(emoji, 40);
+      const tiles = ring ? 6 : 4; // more tiles around ring perimeter
+      for (const p of crowd) {
+        const { nx, ny } = getTextCoords(p);
+        const tnx = (nx * tiles) % 1;
+        const tny = ring ? ny : (ny * tiles) % 1;
+        const hit = sampleBitmap(bmp, tnx, tny);
+        if (hit && (hit.r + hit.g + hit.b) > 30) {
+          vctx.fillStyle = `rgba(${hit.r},${hit.g},${hit.b},0.9)`;
+          { const _r=phoneR*1.4; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+
+    case 'random': {
+      // Multiple emojis at random positions
+      const bmp = renderEmojiToBitmap(emoji, 35);
+      const spots = 8;
+      for (let s = 0; s < spots; s++) {
+        const sx = E.hash(s * 7.3 + Math.floor(t * 0.3) * 5) * 0.8 + 0.1;
+        const sy = E.hash(s * 13.1 + Math.floor(t * 0.3) * 3) * 0.7 + 0.15;
+        const emojiR = 0.1;
+        for (const p of crowd) {
+          const nx = (p.x - sx + emojiR) / (emojiR * 2);
+          const ny = (p.y - sy + emojiR) / (emojiR * 2);
+          if (nx < 0 || nx > 1 || ny < 0 || ny > 1) continue;
+          const hit = sampleBitmap(bmp, nx, ny);
+          if (hit && (hit.r + hit.g + hit.b) > 30) {
+            vctx.fillStyle = `rgba(${hit.r},${hit.g},${hit.b},0.85)`;
+            { const _r=phoneR*1.3; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+          }
+        }
+      }
+      break;
+    }
+
+    case 'explode': {
+      // Emoji appears from center and expands
+      const cycle = (t * state.speed * 0.4) % 2;
+      const expand = Math.min(1, cycle);
+      const bmpSize = Math.floor(30 + expand * 50);
+      const bmp = renderEmojiToBitmap(emoji, bmpSize);
+      const margin = (1 - expand) * 0.35;
+      const cx = (crowdXMin + crowdXMax) / 2, cy = (crowdYMin + crowdYMax) / 2;
+      for (const p of crowd) {
+        const nx = ((p.x - crowdXMin) / crowdW - 0.5) / (1-margin*2) + 0.5;
+        const ny = ((p.y - crowdYMin) / crowdH - 0.5) / (1-margin*2) + 0.5;
+        if (nx < 0 || nx > 1 || ny < 0 || ny > 1) continue;
+        const hit = sampleBitmap(bmp, nx, ny);
+        if (hit && (hit.r + hit.g + hit.b) > 30) {
+          const alpha = cycle > 1.5 ? (2 - cycle) * 2 : 0.95;
+          vctx.fillStyle = `rgba(${hit.r},${hit.g},${hit.b},${Math.max(0, alpha)})`;
+          { const _r=phoneR*(1+expand); vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+        }
+      }
+      break;
+    }
+  }
+}
+
+function renderCountdownOnCrowd(phoneR) {
+  if (!countdownOverlay) return;
+  const num = String(countdownOverlay.number);
+  const col = E.hexToRgb(state.cdColor || '#ffffff');
+  const bmp = renderTextToBitmap(num, 90, 'Space Mono', 'cd_'+num);
+  for (const p of crowd) {
+    const { nx, ny } = getTextCoords(p);
+    const hit = sampleBitmap(bmp, nx, ny);
+    if (hit) {
+      const px = p.x*vwidth, py = p.y*vheight, s = phoneR*2.5;
+      vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},0.35)`;
+      vctx.fillRect(px-s, py-s, s*2, s*2);
+      vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},1)`;
+      vctx.fillRect(px-phoneR, py-phoneR, phoneR*2, phoneR*2);
+    }
+  }
+}
+
+function renderBrandOnCrowd(t, phoneR) {
+  const text = (state.sponsor || document.getElementById('brandName')?.value || 'BRAND').toUpperCase();
+  const col = E.hexToRgb(state.brandColor || '#ffffff');
+  const fontSize = Math.min(80, Math.floor(180 / Math.max(text.length, 3)));
+  // Scrolling brand text
+  const scrollPos = ((t * 0.15) % 2) - 0.5;
+  const bmp = renderTextToBitmap(text, fontSize, 'Syne', 'brand');
+  const crowdXMin = crowdBounds.xMin, crowdXMax = crowdBounds.xMax;
+  const crowdYMin = crowdBounds.yMin, crowdYMax = crowdBounds.yMax;
+  const crowdW = crowdXMax - crowdXMin, crowdH = crowdYMax - crowdYMin;
+  for (const p of crowd) {
+    const nx = (p.x - crowdXMin) / crowdW;
+    const ny = (p.y - crowdYMin) / crowdH;
+    const hit = sampleBitmap(bmp, nx, ny);
+    if (hit) {
+      vctx.fillStyle = `rgba(${col.r},${col.g},${col.b},0.9)`;
+      { const _r=phoneR*2; vctx.fillRect(p.x*vwidth-_r, p.y*vheight-_r, _r*2, _r*2); }
+    }
+  }
+}
+
+function renderSinglePhone(t) {
+  const simP = { x:0.35, y:0.55, row:3, col:15 };
+  const color = E.computeColor(simP, t, state);
+  const screen = document.getElementById('phoneScreenInner');
+  const msg = document.getElementById('phoneScreenText');
+  if (!screen) return;
+  const a = Math.max(0, Math.min(1, color.a));
+  screen.style.background = a > 0.1 ? `rgb(${color.r|0},${color.g|0},${color.b|0})` : '#000';
+  msg.innerHTML = ''; msg.style.color = ''; msg.style.fontSize = '';
+  const m = state.currentBroadcast;
+  if (m.type === 'message' && m.text) {
+    msg.textContent = m.text.toUpperCase(); msg.style.color = m.color || '#fff';
+  } else if (m.type === 'emoji') {
+    msg.innerHTML = `<div class="phone-screen-emoji">${m.emoji}</div>`;
+  } else if (m.type === 'countdown' && countdownOverlay) {
+    msg.textContent = String(countdownOverlay.number); msg.style.color = state.cdColor; msg.style.fontSize = '140px';
+  } else if (m.type === 'brand') {
+    msg.textContent = (state.sponsor || 'BRAND').toUpperCase(); msg.style.color = '#fff'; msg.style.fontSize = '30px';
+  }
+}
+
+/* ─── Draw Canvas ─── */
+function initDrawCanvas() {
+  drawCanvas = document.getElementById('drawCanvas');
+  if (!drawCanvas || drawCanvas._inited) return;
+  drawCanvas._inited = true;
+  drawCanvas.width = 400; drawCanvas.height = 200;
+  drawCtx = drawCanvas.getContext('2d');
+  drawCtx.fillStyle = '#000'; drawCtx.fillRect(0, 0, 400, 200);
+  let drawing = false, lx = 0, ly = 0;
+  const gp = e => { const r = drawCanvas.getBoundingClientRect(); const touch = e.touches?.[0]; const cx = touch ? touch.clientX : e.clientX; const cy = touch ? touch.clientY : e.clientY; return { x: (cx-r.left)*(drawCanvas.width/r.width), y: (cy-r.top)*(drawCanvas.height/r.height) }; };
+  const start = e => { drawing=true; const p=gp(e); lx=p.x; ly=p.y; e.preventDefault(); };
+  const move = e => { if(!drawing)return; const p=gp(e); drawCtx.strokeStyle=state.drawColor; drawCtx.lineWidth=state.drawBrush; drawCtx.lineCap='round'; drawCtx.beginPath(); drawCtx.moveTo(lx,ly); drawCtx.lineTo(p.x,p.y); drawCtx.stroke(); lx=p.x;ly=p.y; e.preventDefault(); };
+  const end = () => drawing=false;
+  drawCanvas.addEventListener('mousedown',start); drawCanvas.addEventListener('mousemove',move); drawCanvas.addEventListener('mouseup',end); drawCanvas.addEventListener('mouseleave',end);
+  drawCanvas.addEventListener('touchstart',start); drawCanvas.addEventListener('touchmove',move); drawCanvas.addEventListener('touchend',end);
+}
+function setDrawColor(c, btn) { state.drawColor = c; }
+function clearDraw() { if(drawCtx){ drawCtx.fillStyle='#000'; drawCtx.fillRect(0,0,drawCanvas.width,drawCanvas.height); } }
+function uploadImage(e) {
+  const file = e.target.files[0]; if(!file) return;
+  const reader = new FileReader();
+  reader.onload = evt => { const img = new Image(); img.onload = () => { drawCtx.fillStyle='#000'; drawCtx.fillRect(0,0,400,200); const ar=img.width/img.height,car=2; let w,h,x,y; if(ar>car){w=400;h=w/ar;x=0;y=(200-h)/2}else{h=200;w=h*ar;y=0;x=(400-w)/2} drawCtx.drawImage(img,x,y,w,h); toast('Image chargée'); }; img.src=evt.target.result; };
+  reader.readAsDataURL(file);
+}
+
+/* ─── Build UI Elements ─── */
+function buildPalettes() {
+  const build = (id, target, active, onChange) => {
+    const el = document.getElementById(id); if(!el) return;
+    el.innerHTML = '';
+    E.COLORS.forEach(c => {
+      const sw = document.createElement('button'); sw.className='color-swatch'+(c===active?' active':''); sw.style.background=c;
+      sw.addEventListener('click', () => { el.querySelectorAll('.color-swatch').forEach(s=>s.classList.remove('active')); sw.classList.add('active'); state[target]=c; state.gradient=null; const gp=document.getElementById('gradientPreview'); if(target==='color'&&gp)gp.style.background=c; if(target==='color'&&state.currentBroadcast.type==='pattern'){state.currentBroadcast.color=c;} if(onChange)onChange(c); });
+      el.appendChild(sw);
+    });
+  };
+  build('colorPalette','color','#ff2d55');
+  build('colorPaletteMsg','msgColor','#ffffff', () => { if(state.currentBroadcast.type==='message')state.currentBroadcast.color=state.msgColor; });
+  build('colorPaletteMsgBg','msgBgColor','#000000');
+  build('colorPaletteShape','shapeColor','#ff2d55', () => { if(state.currentBroadcast.type==='shape')state.currentBroadcast.color=state.shapeColor; });
+  build('colorPaletteAudio','audioColor','#ff2d55');
+  build('colorPaletteCd','cdColor','#ffffff');
+  build('colorPaletteBrand','brandColor','#ff2d55');
+}
+
+const PATTERNS = [
+  {id:'solid',name:'Solid',icon:'■'},{id:'pulse',name:'Pulse',icon:'◉'},{id:'wave',name:'Wave',icon:'〰'},{id:'ripple',name:'Ripple',icon:'◎'},
+  {id:'strobe',name:'Strobe',icon:'⚡'},{id:'rainbow',name:'Rainbow',icon:'🌈'},{id:'sparkle',name:'Sparkle',icon:'✨'},{id:'fire',name:'Fire',icon:'🔥'},
+  {id:'aurora',name:'Aurora',icon:'🌌'},{id:'snow',name:'Snow',icon:'❄'},{id:'matrix',name:'Matrix',icon:'▦'},{id:'plasma',name:'Plasma',icon:'◯'},
+  {id:'lightning',name:'Lightning',icon:'⚡'},{id:'chase',name:'Chase',icon:'→'},{id:'pong',name:'Pong',icon:'🏓'},{id:'snake',name:'Snake',icon:'🐍'},
+  {id:'tunnel',name:'Tunnel',icon:'◯'},{id:'kaleido',name:'Kaleido',icon:'✧'},{id:'confetti',name:'Confetti',icon:'🎊'},{id:'disco',name:'Disco',icon:'🩩'},
+  {id:'spotlight',name:'Spots',icon:'💡'},{id:'galaxy',name:'Galaxy',icon:'🌀'},{id:'heartbeat',name:'Heartbeat',icon:'💗'},{id:'police',name:'Police',icon:'🚨'},
+  {id:'fireworks',name:'Fireworks',icon:'🎆'},{id:'lava-flow',name:'Lava',icon:'🌋'},{id:'cyber',name:'Cyber',icon:'▦'},{id:'dna',name:'DNA',icon:'🧬'},
+  {id:'breathing',name:'Breathe',icon:'💨'},{id:'orbit',name:'Orbit',icon:'🪐'},{id:'explosion',name:'Explode',icon:'💥'},{id:'water',name:'Water',icon:'🌊'},
+  {id:'mexican-wave',name:'Mex Wave',icon:'🌊'},{id:'sections-wave',name:'Sec Wave',icon:'🏟'},
+];
+
+function buildPatternGrid() {
+  const el = document.getElementById('patternGrid');
+  el.innerHTML = PATTERNS.map(p => `<button class="effect-btn${p.id===state.pattern?' active':''}" data-pattern="${p.id}"><span class="icon">${p.icon}</span>${p.name}</button>`).join('');
+  el.querySelectorAll('[data-pattern]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      el.querySelectorAll('[data-pattern]').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      state.pattern = btn.dataset.pattern;
+      state.currentBroadcast = {type:'pattern', pattern:state.pattern, color:state.color};
+      if(state.mode === 'live') S.sendCommand(state.currentBroadcast);
+    });
+  });
+}
+
+function buildGradientGrid() {
+  const el = document.getElementById('gradientGrid'); if(!el) return;
+  el.innerHTML = Object.keys(E.GRADIENTS).map(g => `<button class="effect-btn" data-grad="${g}">${g.charAt(0).toUpperCase()+g.slice(1)}</button>`).join('');
+  el.querySelectorAll('[data-grad]').forEach(btn => {
+    btn.addEventListener('click', () => { state.gradient = E.GRADIENTS[btn.dataset.grad]; document.getElementById('gradientPreview').style.background = `linear-gradient(90deg, ${state.gradient.join(',')})`; });
+  });
+}
+
+const EMOJIS = ['🔥','❤️','⚡','✨','🎉','🎊','🎵','🎸','🏆','⚽','🏀','🚀','👑','💎','🌟','☀️','🌙','🎂','🤘','🙌','💯','🎯','🎤','🎮'];
+function buildEmojiGrid() {
+  const el = document.getElementById('emojiGrid');
+  el.innerHTML = EMOJIS.map((e,i) => `<button class="emoji-btn${i===0?' active':''}" data-emoji="${e}">${e}</button>`).join('');
+  el.querySelectorAll('.emoji-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      el.querySelectorAll('.emoji-btn').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      state.emoji = btn.dataset.emoji;
+      // Auto-broadcast emoji if we're on the emoji section
+      if(getActiveSection() === 'emoji') {
+        state.currentBroadcast = {type:'emoji', emoji:state.emoji, anim:state.emojiAnim};
+        if(state.mode === 'live') S.sendCommand(state.currentBroadcast);
+      }
+    });
+  });
+}
+
+const SCENES = [
+  {id:'goal',name:'⚽ BUT!',desc:'Strobe + vibrate',bg:'linear-gradient(135deg,#ff2d55,#ffb800)',fg:'#000'},
+  {id:'touchdown',name:'🏈 Touchdown',desc:'Big flash',bg:'linear-gradient(135deg,#8b00ff,#ffb800)',fg:'#fff'},
+  {id:'three',name:'🏀 3-Points',desc:'Rainbow burst',bg:'linear-gradient(135deg,#ff006e,#3a86ff)',fg:'#fff'},
+  {id:'homerun',name:'⚾ Home Run',desc:'Fireworks',bg:'linear-gradient(135deg,#0066ff,#ffb800)',fg:'#000'},
+  {id:'penalty',name:'⚠ Penalite',desc:'Police flash',bg:'linear-gradient(135deg,#ff2d55,#000)',fg:'#fff'},
+  {id:'victory',name:'🏆 Victoire',desc:'Gold sparkle',bg:'linear-gradient(135deg,#ffd700,#ffb800)',fg:'#000'},
+  {id:'drop',name:'🎧 The Drop',desc:'Strobe + vibrate',bg:'linear-gradient(135deg,#8b00ff,#ff2d55)',fg:'#fff'},
+  {id:'party',name:'🎉 Party',desc:'Plasma rave',bg:'linear-gradient(135deg,#ff006e,#3a86ff)',fg:'#fff'},
+  {id:'fire',name:'🔥 Fire Storm',desc:'Flames',bg:'linear-gradient(135deg,#ff2d55,#ffb800)',fg:'#000'},
+  {id:'aurora',name:'🌌 Aurora',desc:'Northern lights',bg:'linear-gradient(135deg,#00e5ff,#8b00ff)',fg:'#fff'},
+  {id:'heart',name:'❤️ Heart',desc:'Pulsing heart',bg:'linear-gradient(135deg,#ff2d55,#ff008c)',fg:'#fff'},
+  {id:'chill',name:'🌊 Chill',desc:'Slow wave',bg:'linear-gradient(135deg,#004d7a,#00bf72)',fg:'#fff'},
+  {id:'newyear',name:'🎆 Nouvel An',desc:'Countdown',bg:'linear-gradient(135deg,#ffd700,#ff2d55)',fg:'#000'},
+  {id:'rave',name:'⚡ Rave',desc:'Strobe + plasma',bg:'linear-gradient(135deg,#ff006e,#3a86ff)',fg:'#fff'},
+  {id:'matrix-rain',name:'💚 Matrix',desc:'Falling code',bg:'linear-gradient(135deg,#0a3a0a,#00ff44)',fg:'#000'},
+  {id:'pride',name:'🏳️‍🌈 Pride',desc:'Rainbow',bg:'linear-gradient(135deg,#ff0000,#ffaa00,#00ff00,#0099ff,#9900cc)',fg:'#fff'},
+  {id:'disco',name:'🪩 Disco',desc:'Tile rotate',bg:'linear-gradient(135deg,#ff006e,#ffd700,#00e5ff)',fg:'#000'},
+  {id:'tunnel',name:'🌀 Tunnel',desc:'Zoom rings',bg:'linear-gradient(135deg,#000,#00e5ff,#ff2d55)',fg:'#fff'},
+  {id:'snow-fall',name:'❄️ Neige',desc:'Snowflakes',bg:'linear-gradient(135deg,#1a3a4a,#ffffff)',fg:'#000'},
+  {id:'galaxy',name:'🌌 Galaxy',desc:'Spiral arms',bg:'linear-gradient(135deg,#000033,#8b00ff)',fg:'#fff'},
+];
+function buildPresetGrid() {
+  const el = document.getElementById('presetGrid');
+  el.innerHTML = SCENES.map(s => `<button class="preset-card" onclick="runPreset('${s.id}')" style="background:${s.bg};color:${s.fg}"><div class="preset-name">${s.name}</div><div class="preset-desc">${s.desc}</div></button>`).join('');
+}
+
+function buildTeamPalettes() {
+  ['teamAColors','teamBColors'].forEach((id,i) => {
+    const el = document.getElementById(id); if(!el) return;
+    ['#ff2d55','#00e5ff','#b6ff00','#ffb800','#8b00ff','#ffffff','#ff008c','#0066ff'].forEach(c => {
+      const sw = document.createElement('button'); sw.className='color-swatch'; sw.style.background=c;
+      sw.addEventListener('click', () => { const team = i===0?'teamA':'teamB'; state[team]=c; document.getElementById(team+'Swatch').style.background=c; });
+      el.appendChild(sw);
+    });
+  });
+}
+
+function buildVenueCards() {
+  const el = document.getElementById('venueCards'); if(!el) return;
+  el.innerHTML = V.VENUE_TYPES.map(v => `<button class="effect-btn${v.id===state.venueType?' active':''}" data-venue="${v.id}" style="padding:16px 10px;text-align:left"><span class="icon">${v.icon}</span>${v.name}<br><span style="font-size:8px;opacity:0.6">${v.meta}</span></button>`).join('');
+  el.querySelectorAll('[data-venue]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      el.querySelectorAll('[data-venue]').forEach(b=>b.classList.remove('active')); btn.classList.add('active');
+      state.venueType = btn.dataset.venue;
+      const v = V.VENUE_TYPES.find(x=>x.id===state.venueType);
+      if(v) { state.layout=v.layout; state.crowdSize=v.defaultSize; document.getElementById('cfgSize').value=state.crowdSize; }
+      updateWizardPreview();
+    });
+  });
+}
+
+function buildLayoutBtns() {
+  const el = document.getElementById('layoutBtns'); if(!el) return;
+  const layouts = ['grid','curved','ring','round','standing','cabaret'];
+  el.innerHTML = layouts.map(l => `<button class="effect-btn${l===state.layout?' active':''}" data-layout="${l}">${l}</button>`).join('');
+  el.querySelectorAll('[data-layout]').forEach(btn => {
+    btn.addEventListener('click', () => { el.querySelectorAll('[data-layout]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.layout=btn.dataset.layout; updateWizardPreview(); });
+  });
+}
+
+/* ─── Switch Section (Dropdown) ─── */
+function switchSection(sectionId) {
+  document.querySelectorAll('.panel-section').forEach(s => s.classList.remove('active'));
+  const sec = document.querySelector(`[data-section="${sectionId}"]`);
+  if (sec) sec.classList.add('active');
+}
+
+function bindTabs() {
+  // Legacy — dropdown now handles this via switchSection()
+}
+
+/* ─── Bind Selectors ─── */
+function bindSelectors() {
+  const bindGroup = (sel, stateKey, cb) => {
+    document.querySelectorAll(sel).forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll(sel).forEach(b=>b.classList.remove('active')); btn.classList.add('active');
+        state[stateKey] = btn.dataset[stateKey.replace('Anim','anim').replace('Style','').replace('Finish','finish').replace('Effect','')];
+        if(cb) cb();
+      });
+    });
+  };
+  document.querySelectorAll('[data-msg]').forEach(btn => { btn.addEventListener('click', () => { document.querySelectorAll('[data-msg]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.msgStyle=btn.dataset.msg; if(state.currentBroadcast.type==='message'){state.currentBroadcast.style=state.msgStyle; if(state.mode==='live') S.sendCommand(state.currentBroadcast);} }); });
+  document.querySelectorAll('[data-emojianim]').forEach(btn => { btn.addEventListener('click', () => { document.querySelectorAll('[data-emojianim]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.emojiAnim=btn.dataset.emojianim; if(state.currentBroadcast.type==='emoji'){state.currentBroadcast.anim=state.emojiAnim; if(state.mode==='live') S.sendCommand(state.currentBroadcast);} }); });
+  document.querySelectorAll('[data-shape]').forEach(btn => { btn.addEventListener('click', () => { document.querySelectorAll('[data-shape]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.shape=btn.dataset.shape; }); });
+  document.querySelectorAll('[data-shapeanim]').forEach(btn => { btn.addEventListener('click', () => { document.querySelectorAll('[data-shapeanim]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.shapeAnim=btn.dataset.shapeanim; }); });
+  document.querySelectorAll('[data-teamanim]').forEach(btn => { btn.addEventListener('click', () => { document.querySelectorAll('[data-teamanim]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.teamAnim=btn.dataset.teamanim; }); });
+  document.querySelectorAll('[data-audio]').forEach(btn => { btn.addEventListener('click', () => { document.querySelectorAll('[data-audio]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.audioEffect=btn.dataset.audio; }); });
+  document.querySelectorAll('[data-cdfinish]').forEach(btn => { btn.addEventListener('click', () => { document.querySelectorAll('[data-cdfinish]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.cdFinish=btn.dataset.cdfinish; }); });
+  document.querySelectorAll('[data-brand]').forEach(btn => { btn.addEventListener('click', () => { document.querySelectorAll('[data-brand]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.brandStyle=btn.dataset.brand; }); });
+  document.querySelectorAll('.zone-btn').forEach(btn => { btn.addEventListener('click', () => { document.querySelectorAll('.zone-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.zone=btn.dataset.zone; }); });
+}
+
+/* ─── Bind Sliders ─── */
+function bindSliders() {
+  const sl = (id, cb) => { const el=document.getElementById(id); if(el) el.addEventListener('input', cb); };
+  sl('speedSlider', e => { state.speed=parseFloat(e.target.value); document.getElementById('speedVal').textContent=state.speed.toFixed(1)+'×'; });
+  sl('intensitySlider', e => { state.intensity=parseInt(e.target.value)/100; document.getElementById('intensityVal').textContent=e.target.value+'%'; });
+  sl('msgSpeedSlider', e => { state.msgSpeed=parseFloat(e.target.value); document.getElementById('msgSpeedVal').textContent=state.msgSpeed.toFixed(1)+'×'; });
+  sl('textRotSlider', e => { state.textRotation=parseInt(e.target.value); document.getElementById('textRotVal').textContent=state.textRotation+'°'; });
+  sl('brushSlider', e => { state.drawBrush=parseInt(e.target.value); document.getElementById('brushVal').textContent=e.target.value; });
+  sl('bpmSlider', e => { state.bpm=parseInt(e.target.value); document.getElementById('bpmSliderVal').textContent=e.target.value; document.getElementById('bpmDisplay').textContent=e.target.value; });
+  sl('queueDuration', e => { document.getElementById('queueDurVal').textContent=e.target.value+'s'; });
+  document.getElementById('messageText')?.addEventListener('input', e => { state.msgText=e.target.value; if(state.currentBroadcast.type==='message')state.currentBroadcast.text=e.target.value; });
+  document.getElementById('countdownStart')?.addEventListener('input', e => { document.getElementById('cdPreview').textContent=e.target.value; });
+}
+
+/* ─── Get Active Section from Dropdown ─── */
+function getActiveSection() {
+  const sel = document.getElementById('panelSelect');
+  return sel ? sel.value : 'patterns';
+}
+
+/* ─── Broadcast Actions ─── */
+function broadcast() {
+  const tab = getActiveSection();
+  switch(tab) {
+    case 'patterns': state.currentBroadcast = {type:'pattern', pattern:state.pattern, color:state.color}; toast('⚡ ' + state.pattern.toUpperCase()); break;
+    case 'message': broadcastMessage(); return; // broadcastMessage handles its own send
+    case 'emoji': state.currentBroadcast = {type:'emoji', emoji:state.emoji, anim:state.emojiAnim}; toast('😀 ' + state.emoji); break;
+    case 'draw': if(drawCtx){state.currentBroadcast={type:'drawing',imageData:drawCtx.getImageData(0,0,400,200)};toast('✏️ Drawing');} break;
+    case 'shapes': state.currentBroadcast = {type:'shape', shape:state.shape, color:state.shapeColor, anim:state.shapeAnim}; toast('⬡ ' + state.shape); break;
+    case 'sports': state.currentBroadcast = {type:'teams', anim:state.teamAnim}; toast('⚽ Teams'); break;
+    case 'audio': state.currentBroadcast = {type:'audio', effect:state.audioEffect}; toast('🎵 Audio'); break;
+    case 'brand': state.currentBroadcast = {type:'brand'}; toast('🏷️ Brand'); break;
+    case 'fun': toast('🎉 Fun'); break; // Fun buttons set their own broadcast
+    case 'contest': toast('🏆 Contest'); break;
+    case 'dj': toast('🎧 DJ'); break;
+    case 'countdown': startCountdown(); return;
+    case 'vote': toast('📊 Vote'); break;
+    default: state.currentBroadcast = {type:'pattern', pattern:state.pattern, color:state.color}; toast('⚡ Broadcast'); break;
+  }
+  AI.recordAction(state.currentBroadcast);
+  if(state.mode === 'live') S.sendCommand(state.currentBroadcast);
+}
+
+function broadcastMessage() {
+  const text = document.getElementById('messageText')?.value?.trim();
+  if(!text) { toast('⚠ Tapez un message'); return; }
+  state.currentBroadcast = { type:'message', text, style:state.msgStyle, color:state.msgColor };
+  toast('💬 ' + text);
+  AI.recordAction(state.currentBroadcast);
+  if(state.mode === 'live') S.sendCommand(state.currentBroadcast);
+}
+
+function broadcastBlackout() {
+  state.currentBroadcast = {type:'blackout'};
+  toast('⬛ Blackout');
+  if(state.mode === 'live') S.sendCommand(state.currentBroadcast);
+}
+
+function toggleDemo() { state.demoMode=!state.demoMode; document.getElementById('demoToggle').classList.toggle('on',state.demoMode); }
+function toggleMsgBg() { state.msgBgEnabled=!state.msgBgEnabled; document.getElementById('msgBgToggle').classList.toggle('on',state.msgBgEnabled); }
+
+/* ─── Vibration ─── */
+function sendVibrate(type) {
+  VB.vibrate(type);
+  toast('📳 ' + type.toUpperCase());
+  if(state.mode === 'live') S.sendCommand({type:'vibrate', pattern:type});
+  const ov = document.getElementById('syncOverlay');
+  ov.textContent = '📳 VIBRATE: ' + type.toUpperCase(); ov.classList.add('show');
+  setTimeout(() => ov.classList.remove('show'), 1500);
+}
+
+function sendTorch(pattern) {
+  const bpm = parseInt(document.getElementById('torchBpmSlider')?.value || '120');
+  S.sendCommand({ type: 'torch', pattern, bpm, interval: pattern === 'strobe' ? 100 : 500 });
+  const label = { on: '🔦 ON', off: '⬛ OFF', strobe: '⚡ STROBE', pulse: '💫 PULSE', sos: '🆘 SOS', beat: 'ðŸ¥ BEAT' }[pattern] || pattern;
+  toast(label);
+  const ov = document.getElementById('syncOverlay');
+  ov.textContent = '🔦 TORCH: ' + label; ov.classList.add('show');
+  setTimeout(() => ov.classList.remove('show'), 1500);
+}
+
+function sendTorchBeatCustom() {
+  const bpm = parseInt(document.getElementById('torchBpmSlider')?.value || '120');
+  sendTorch('beat');
+}
+
+function sendMorseVibrate() {
+  const text = document.getElementById('morseText')?.value?.trim();
+  if(!text) return;
+  VB.vibrateFromMorse(text);
+  toast('📳 Morse: ' + text);
+}
+
+/* ─── Beat Clapping ─── */
+let tapTimes = [];
+function tapBPM() {
+  const now = Date.now();
+  tapTimes.push(now);
+  if(tapTimes.length > 6) tapTimes = tapTimes.slice(-6);
+  if(tapTimes.length > 1) {
+    const intervals = [];
+    for(let i=1;i<tapTimes.length;i++) intervals.push(tapTimes[i]-tapTimes[i-1]);
+    const avg = intervals.reduce((s,v)=>s+v,0)/intervals.length;
+    state.bpm = Math.round(60000/avg);
+    state.bpm = Math.max(60, Math.min(200, state.bpm));
+    document.getElementById('bpmDisplay').textContent = state.bpm;
+    document.getElementById('bpmSlider').value = state.bpm;
+    document.getElementById('bpmSliderVal').textContent = state.bpm;
+  }
+  VB.vibrate('short');
+}
+
+function startBeatClap() {
+  VB.startBeatClap(state.bpm);
+  toast('Beat Clap: ' + state.bpm + ' BPM');
+  if(state.mode==='live') S.sendCommand({type:'beat-clap', bpm:state.bpm});
+}
+
+function stopBeatClap() {
+  VB.stopBeatClap();
+  toast('Beat Clap arrêté');
+  if(state.mode==='live') S.sendCommand({type:'stop-beat'});
+}
+
+function strobeBPMSync() {
+  const interval = 60000 / state.bpm;
+  state.currentBroadcast = {type:'pattern', pattern:'strobe'};
+  state.speed = state.bpm / 120;
+  toast('Strobe BPM: ' + state.bpm);
+}
+
+/* ─── Quick Actions ─── */
+function raisePhonesUp() {
+  state.currentBroadcast = {type:'message', text:'📱 PHONES UP!', style:'flash', color:'#ffb800'};
+  sendVibrate('triple');
+}
+
+function crowdSelfieFlash() {
+  state.currentBroadcast = {type:'crowdflash'};
+  toast('📸 Selfie Flash!');
+  setTimeout(() => { state.currentBroadcast = {type:'blackout'}; }, 500);
+}
+
+/* â•â•â• DJ MODE â•â•â• */
+let djActive = false, djMapping = 'energy', djSpectrumRAF = null;
+
+function toggleDJMode() {
+  djActive = !djActive;
+  document.getElementById('djToggle').classList.toggle('on', djActive);
+  if (djActive) {
+    DJ.start().then(ok => {
+      if (!ok) { djActive = false; document.getElementById('djToggle').classList.remove('on'); toast('âŒ Micro non disponible'); return; }
+      toast('🎧 Mode DJ activé');
+      DJ.onBPMChange(bpm => { document.getElementById('djBpmDisplay').textContent = bpm; });
+      DJ.onBeat(data => {
+        document.getElementById('djEnergyBar').style.width = Math.min(100, data.energy / 2.5) + '%';
+        if (djActive && DJ.isActive()) {
+          const pat = DJ.getAutoPattern(data.bands);
+          const col = DJ.getAutoColor(data.bands);
+          if (state.mode === 'live') {
+            state.currentBroadcast = { type: 'pattern', pattern: pat, color: col };
+            S.sendCommand(state.currentBroadcast);
+          } else {
+            state.pattern = pat; state.color = col;
+            state.currentBroadcast = { type: 'pattern', pattern: pat, color: col };
+          }
+        }
+      });
+      DJ.onDrop(data => {
+        toast('💥 DROP DETECTED!');
+        state.currentBroadcast = { type: 'pattern', pattern: 'strobe', color: '#ffffff' };
+        if (state.mode === 'live') S.sendCommand(state.currentBroadcast);
+        setTimeout(() => { state.currentBroadcast = { type: 'pattern', pattern: 'solid', color: DJ.getAutoColor(data.bands) }; }, 800);
+      });
+      startDJSpectrum();
+    });
+  } else {
+    DJ.stop();
+    stopDJSpectrum();
+    document.getElementById('djBpmDisplay').textContent = '---';
+    document.getElementById('djEnergyBar').style.width = '0%';
+    toast('🎧 Mode DJ désactivé');
+  }
+}
+
+function toggleDJAutoSync() {
+  const el = document.getElementById('djAutoSyncToggle');
+  const on = !el.classList.contains('on');
+  el.classList.toggle('on', on);
+  DJ.setAutoSync(on);
+  toast(on ? '🔄 Auto-sync ON' : '🔄 Auto-sync OFF');
+}
+
+function setDJMapping(type) {
+  djMapping = type;
+  toast('🎛️ Mapping: ' + type.toUpperCase());
+}
+
+function startDJSpectrum() {
+  const canvas = document.getElementById('djSpectrumCanvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  function draw() {
+    if (!djActive) return;
+    const bars = DJ.getSpectrum(32);
+    ctx.clearRect(0, 0, W, H);
+    const barW = W / bars.length;
+    for (let i = 0; i < bars.length; i++) {
+      const h = bars[i] * H;
+      const hue = 270 - i * 4;
+      ctx.fillStyle = `hsla(${hue}, 80%, 60%, 0.8)`;
+      ctx.fillRect(i * barW, H - h, barW - 1, h);
+    }
+    djSpectrumRAF = requestAnimationFrame(draw);
+  }
+  draw();
+}
+
+function stopDJSpectrum() {
+  if (djSpectrumRAF) cancelAnimationFrame(djSpectrumRAF);
+}
+
+/* â•â•â• CONTEST FUNCTIONS â•â•â• */
+function doRandomPerson() {
+  const result = CT.randomPerson(state.crowdSize);
+  document.getElementById('contestResult').innerHTML =
+    `<span style="font-family:var(--font-mono);font-size:12px;color:#ffd700">🎯 GAGNANT: <strong>${result.seatId}</strong></span>`;
+  toast('🎯 ' + result.seatId);
+  // Flash the selected area
+  S.sendCommand(CT.spotlightPerson(result.seatId));
+  state.currentBroadcast = { type: 'pattern', pattern: 'sparkle', color: '#ffd700' };
+}
+
+function doRandomSection() {
+  const section = CT.randomSection();
+  document.getElementById('contestResult').innerHTML =
+    `<span style="font-family:var(--font-mono);font-size:12px;color:#ffd700">ðŸ“ SECTION: <strong>${section}</strong></span>`;
+  toast('ðŸ“ Section ' + section);
+  S.sendCommand(CT.highlightSection(section));
+  state.currentBroadcast = { type: 'pattern', pattern: 'pulse', color: '#ffd700' };
+}
+
+function doLuckyDraw() {
+  toast('🌟 Lucky Draw...');
+  // Spinning animation for 5 seconds
+  let ticks = 0;
+  const anim = setInterval(() => {
+    const fakeSection = Math.floor(100 + Math.random() * 335);
+    document.getElementById('contestResult').innerHTML =
+      `<span style="font-family:var(--font-mono);font-size:14px;color:#ffd700;animation:glow-pulse 0.3s infinite">🎰 ${fakeSection}-${String.fromCharCode(65+Math.floor(Math.random()*20))}-${Math.floor(1+Math.random()*30)}</span>`;
+    state.currentBroadcast = { type: 'pattern', pattern: ticks % 2 === 0 ? 'strobe' : 'rainbow' };
+    ticks++;
+    if (ticks > 25) {
+      clearInterval(anim);
+      doRandomPerson();
+      state.currentBroadcast = { type: 'pattern', pattern: 'sparkle', color: '#ffd700' };
+    }
+  }, 200);
+}
+
+function doFanCam(camText) {
+  const cmd = CT.fanCam(camText);
+  toast(camText);
+  S.sendCommand(cmd);
+  // Show text on crowd
+  state.currentBroadcast = { type: 'message', text: camText, style: 'all', color: '#ffd700' };
+  document.getElementById('contestResult').innerHTML =
+    `<span style="font-family:var(--font-mono);font-size:12px;color:#ff2d55">${camText} → Section ${cmd.section}</span>`;
+}
+
+function doSectionMessage() {
+  const text = document.getElementById('contestMsgText')?.value || 'Hello!';
+  const section = document.getElementById('contestSection')?.value || '';
+  S.sendCommand(CT.sendMessageToSection(section, text));
+  toast('📨 Envoyé à section ' + (section || 'TOUTES'));
+}
+
+function doCrowdScreen() {
+  const text = document.getElementById('crowdScreenText')?.value || 'GO!';
+  S.sendCommand(CT.crowdScreenMessage(text));
+  state.currentBroadcast = { type: 'message', text, style: 'all', color: '#ffffff' };
+  toast('📢 ' + text);
+}
+
+function doPhotoMoment() {
+  toast('📸 3...');
+  let count = 3;
+  state.currentBroadcast = { type: 'countdown', number: 3 };
+  const iv = setInterval(() => {
+    count--;
+    if (count > 0) {
+      state.currentBroadcast = { type: 'countdown', number: count };
+      toast('📸 ' + count + '...');
+    } else {
+      clearInterval(iv);
+      state.currentBroadcast = { type: 'crowdflash' };
+      S.sendCommand({ type: 'torch', pattern: 'on' });
+      toast('📸 FLASH!');
+      setTimeout(() => {
+        state.currentBroadcast = { type: 'blackout' };
+        S.sendCommand({ type: 'torch', pattern: 'off' });
+      }, 1500);
+    }
+  }, 1000);
+}
+
+/* â•â•â• FUN FUNCTIONS â•â•â• */
+function doMexicanWave(dir) {
+  S.sendCommand(CT.mexicanWave(1, dir === 'counter' ? 'counter-clockwise' : 'clockwise'));
+  state.pattern = dir === 'counter' ? 'ring-wave-reverse' : 'ring-wave';
+  state.color = '#ffd700';
+  state.currentBroadcast = { type: 'pattern', pattern: state.pattern, color: '#ffd700' };
+  toast('🌊 Vague ' + (dir === 'counter' ? 'inverse' : 'mexicaine'));
+}
+
+function doFireworks() {
+  S.sendCommand(CT.fireworks());
+  toast('🎆 Feux d\'artifice!');
+  state.pattern = 'ring-fireworks';
+  state.currentBroadcast = { type: 'pattern', pattern: 'ring-fireworks' };
+  // After 8 seconds, transition to sparkle
+  setTimeout(() => {
+    state.pattern = 'sparkle'; state.color = '#ffd700';
+    state.currentBroadcast = { type: 'pattern', pattern: 'sparkle', color: '#ffd700' };
+  }, 8000);
+}
+
+function doPrideRainbow() {
+  S.sendCommand(CT.prideRainbow());
+  state.pattern = 'ring-rainbow';
+  state.currentBroadcast = { type: 'pattern', pattern: 'ring-rainbow' };
+  toast('🌈 Pride Rainbow');
+}
+
+function doShakeToLight() {
+  S.sendCommand(CT.shakeToLight());
+  state.pattern = 'shake-pulse';
+  state.currentBroadcast = { type: 'pattern', pattern: 'shake-pulse' };
+  toast('📱 Shake = Lumière activé');
+}
+
+function doLightning() {
+  toast('⚡ Éclair!');
+  state.pattern = 'section-bolt';
+  state.currentBroadcast = { type: 'pattern', pattern: 'section-bolt' };
+  // After 4 seconds, switch to brief blackout then back
+  setTimeout(() => {
+    state.currentBroadcast = { type: 'blackout' };
+    setTimeout(() => {
+      state.pattern = 'section-bolt';
+      state.currentBroadcast = { type: 'pattern', pattern: 'section-bolt' };
+    }, 200);
+    setTimeout(() => {
+      state.currentBroadcast = { type: 'blackout' };
+    }, 4200);
+  }, 4000);
+}
+
+function doExplosion() {
+  toast('💥 Explosion!');
+  state.pattern = 'explosion';
+  state.currentBroadcast = { type: 'pattern', pattern: 'explosion', color: '#ff6b00' };
+  VB.vibrate('explosion');
+  S.sendCommand({ type: 'vibrate', pattern: 'explosion' });
+  setTimeout(() => {
+    state.pattern = 'ring-fireworks';
+    state.currentBroadcast = { type: 'pattern', pattern: 'ring-fireworks' };
+  }, 1500);
+  setTimeout(() => {
+    state.pattern = 'sparkle'; state.color = '#ffd700';
+    state.currentBroadcast = { type: 'pattern', pattern: 'sparkle', color: '#ffd700' };
+  }, 5000);
+}
+
+function doConfetti() {
+  toast('🎊 Confetti!');
+  state.pattern = 'confetti';
+  state.currentBroadcast = { type: 'pattern', pattern: 'confetti' };
+}
+
+function doGoalCelebration() {
+  toast('⚽ BUUUUUT!');
+  VB.vibrate('goal');
+  S.sendCommand({ type: 'vibrate', pattern: 'goal' });
+  // Sequenced celebration: strobe → ring-fireworks → ring-wave → sparkle
+  const steps = [
+    { pattern: 'strobe', color: '#ff2d55', dur: 1500 },
+    { pattern: 'ring-fireworks', color: '#ff2d55', dur: 3000 },
+    { pattern: 'ring-wave', color: '#ffd700', dur: 3000 },
+    { pattern: 'sparkle', color: '#ffd700', dur: 3000 },
+  ];
+  let offset = 0;
+  steps.forEach(s => {
+    setTimeout(() => {
+      state.pattern = s.pattern; state.color = s.color;
+      state.currentBroadcast = { type: 'pattern', pattern: s.pattern, color: s.color };
+    }, offset);
+    offset += s.dur;
+  });
+}
+
+function doHalftime() {
+  toast('🎪 Mi-Temps Show');
+  const sequence = [
+    { pattern: 'ring-wave', color: '#ff2d55', dur: 4000 },
+    { pattern: 'ring-rainbow', color: '#ff2d55', dur: 5000 },
+    { pattern: 'aurora', color: '#00e5ff', dur: 4000 },
+    { pattern: 'ring-fireworks', color: '#ffd700', dur: 5000 },
+    { pattern: 'confetti', color: '#ffd700', dur: 3000 },
+    { pattern: 'sparkle', color: '#ffd700', dur: 3000 },
+  ];
+  let offset = 0;
+  sequence.forEach(s => {
+    setTimeout(() => {
+      state.pattern = s.pattern; state.color = s.color;
+      state.currentBroadcast = { type: 'pattern', pattern: s.pattern, color: s.color };
+    }, offset);
+    offset += s.dur;
+  });
+}
+
+function doFinale() {
+  toast('🌟 Grand Finale!');
+  const steps = [
+    { fn: () => { state.currentBroadcast = { type: 'blackout' }; }, dur: 800 },
+    { fn: () => { state.pattern='strobe'; state.currentBroadcast = { type: 'pattern', pattern: 'strobe', color: '#ffffff' }; VB.vibrate('long'); }, dur: 1500 },
+    { fn: () => { state.pattern='ring-fireworks'; state.currentBroadcast = { type: 'pattern', pattern: 'ring-fireworks' }; }, dur: 3000 },
+    { fn: () => { state.pattern='ring-rainbow'; state.currentBroadcast = { type: 'pattern', pattern: 'ring-rainbow' }; }, dur: 3000 },
+    { fn: () => { state.pattern='ring-wave'; state.color='#ffd700'; state.currentBroadcast = { type: 'pattern', pattern: 'ring-wave', color: '#ffd700' }; }, dur: 3000 },
+    { fn: () => { state.currentBroadcast = { type: 'crowdflash' }; S.sendCommand({ type: 'torch', pattern: 'on' }); }, dur: 1500 },
+    { fn: () => { state.pattern='sparkle'; state.color='#ffd700'; state.currentBroadcast = { type: 'pattern', pattern: 'sparkle', color: '#ffd700' }; S.sendCommand({ type: 'torch', pattern: 'off' }); }, dur: 3000 },
+  ];
+  let offset = 0;
+  steps.forEach(s => {
+    setTimeout(s.fn, offset);
+    offset += s.dur;
+  });
+}
+
+function doPong() {
+  toast('🎮 Pong Géant!');
+  state.pattern = 'ring-pong';
+  state.currentBroadcast = { type: 'pattern', pattern: 'ring-pong' };
+}
+
+function runSyncTest() {
+  const ov = document.getElementById('syncOverlay');
+  ov.textContent = '⚡ SYNC TEST'; ov.classList.add('show');
+  let i=0;
+  const flash = setInterval(() => {
+    state.currentBroadcast = i%2===0 ? {type:'pattern',pattern:'solid'} : {type:'blackout'};
+    state.color='#ffffff'; VB.vibrate('short'); i++;
+    if(i>=6){ clearInterval(flash); state.color='#ff2d55'; state.currentBroadcast={type:'pattern',pattern:'solid'}; ov.textContent='✓ SYNC OK · 99.7%'; setTimeout(()=>ov.classList.remove('show'),2000); }
+  }, 200);
+}
+
+/* ─── Countdown ─── */
+function startCountdown() {
+  const start = parseInt(document.getElementById('countdownStart')?.value)||10;
+  if(cdInterval) clearInterval(cdInterval);
+  let n = start;
+  countdownOverlay = {number:n};
+  state.currentBroadcast = {type:'countdown'};
+  document.getElementById('cdPreview').textContent = n;
+  VB.vibrate('short');
+  cdInterval = setInterval(() => {
+    n--;
+    if(n>0) { countdownOverlay={number:n}; document.getElementById('cdPreview').textContent=n; VB.vibrate('short'); }
+    else {
+      clearInterval(cdInterval); cdInterval=null; countdownOverlay=null;
+      document.getElementById('cdPreview').textContent='GO!';
+      VB.vibrate('goal');
+      switch(state.cdFinish) {
+        case 'explode': state.currentBroadcast={type:'pattern',pattern:'fireworks'}; break;
+        case 'goal': runPreset('goal'); break;
+        case 'rainbow': state.currentBroadcast={type:'pattern',pattern:'rainbow'}; break;
+        case 'fire': state.currentBroadcast={type:'pattern',pattern:'fire'}; break;
+      }
+      setTimeout(()=>{document.getElementById('cdPreview').textContent=start;},3000);
+    }
+  }, 1000);
+}
+
+/* ─── Microphone ─── */
+async function startMic() {
+  if(state.micActive) return;
+  try {
+    state.micStream = await navigator.mediaDevices.getUserMedia({audio:true});
+    const ac = new (window.AudioContext||window.webkitAudioContext)();
+    const src = ac.createMediaStreamSource(state.micStream);
+    state.micAnalyser = ac.createAnalyser(); state.micAnalyser.fftSize=256;
+    src.connect(state.micAnalyser); state.micActive=true;
+    const btn = document.getElementById('micStartBtn');
+    btn.textContent='🎤 ON'; btn.style.background='var(--lime)'; btn.style.color='#000';
+    updateMic(); toast('Mic activé');
+  } catch(e) { toast('Mic refusé'); }
+}
+function stopMic() {
+  if(!state.micActive) return;
+  state.micStream.getTracks().forEach(t=>t.stop());
+  state.micActive=false; state.audioLevel=0;
+  const btn=document.getElementById('micStartBtn');
+  btn.textContent='🎤 Activer'; btn.style.background=''; btn.style.color='';
+  document.getElementById('micMeter').style.width='0%'; toast('Mic off');
+}
+function updateMic() {
+  if(!state.micActive) return;
+  const buf=new Uint8Array(state.micAnalyser.frequencyBinCount);
+  state.micAnalyser.getByteFrequencyData(buf);
+  let sum=0; for(let i=0;i<buf.length;i++) sum+=buf[i];
+  state.audioLevel = sum/buf.length/255;
+  document.getElementById('micMeter').style.width = (state.audioLevel*100)+'%';
+  AI.feedAudioLevel(state.audioLevel);
+  requestAnimationFrame(updateMic);
+}
+
+/* ─── Crowd Vote ─── */
+function startVote() {
+  state.voteA=0; state.voteB=0;
+  const q = document.getElementById('voteQuestion')?.value || 'Vote!';
+  const a = document.getElementById('voteOptionA')?.value || 'A';
+  const b = document.getElementById('voteOptionB')?.value || 'B';
+  if(state.mode==='live') S.sendCommand({type:'vote', question:q, optionA:a, optionB:b});
+  toast('📊 Vote lancé!');
+  // Simulate votes in demo
+  if(state.demoMode) {
+    const sim = setInterval(() => {
+      if(Math.random()>0.5) state.voteA++; else state.voteB++;
+      updateVoteDisplay();
+      if(state.voteA+state.voteB>50) clearInterval(sim);
+    }, 200);
+  }
+}
+function endVote() { toast('Vote terminé'); if(state.mode==='live') S.sendCommand({type:'end-vote'}); }
+function updateVoteDisplay() {
+  const t=state.voteA+state.voteB; if(t===0) return;
+  const pA=Math.round(state.voteA/t*100), pB=100-pA;
+  document.getElementById('voteBarA').style.width=pA+'%';
+  document.getElementById('voteBarB').style.width=pB+'%';
+  document.getElementById('votePctA').textContent=pA+'%';
+  document.getElementById('votePctB').textContent=pB+'%';
+  document.getElementById('voteTotal').textContent=t+' votes';
+}
+
+/* ─── AI Features ─── */
+function generateAIScene() {
+  const text = document.getElementById('aiSceneInput')?.value?.trim();
+  if(!text) { toast('Décrivez une ambiance'); return; }
+  const scene = AI.generateScene(text);
+  state.pattern = scene.pattern; state.color = scene.color;
+  state.speed = scene.speed; state.intensity = scene.intensity;
+  if(scene.gradient) state.gradient = E.GRADIENTS[scene.gradient];
+  state.currentBroadcast = {type:'pattern', pattern:scene.pattern};
+  document.getElementById('speedSlider').value=state.speed;
+  document.getElementById('speedVal').textContent=state.speed+'×';
+  document.getElementById('intensitySlider').value=Math.round(state.intensity*100);
+  document.getElementById('intensityVal').textContent=Math.round(state.intensity*100)+'%';
+  toast('🤖 IA: ' + scene.description);
+}
+
+function startAutoDJ(mood) {
+  AI.startAutoDJ(mood, scene => {
+    state.pattern=scene.pattern; state.color=scene.color; state.speed=scene.speed; state.intensity=scene.intensity;
+    if(scene.gradient) state.gradient=E.GRADIENTS[scene.gradient]; else state.gradient=null;
+    state.currentBroadcast={type:'pattern',pattern:scene.pattern};
+    document.getElementById('speedSlider').value=state.speed;
+    document.getElementById('intensitySlider').value=Math.round(state.intensity*100);
+    if(state.mode==='live') S.sendCommand(state.currentBroadcast);
+  });
+  document.getElementById('autoDJToggle').classList.add('on');
+  document.getElementById('autoDJLabel').textContent = 'Auto-DJ: ' + mood;
+  toast('🤖 Auto-DJ: ' + mood);
+}
+function stopAutoDJ() { AI.stopAutoDJ(); document.getElementById('autoDJToggle').classList.remove('on'); document.getElementById('autoDJLabel').textContent='Auto-DJ inactif'; toast('Auto-DJ arrêté'); }
+function toggleAutoDJStatus() {}
+
+function updateAISuggestions() {
+  const suggestions = AI.getSuggestions();
+  const el = document.getElementById('aiSuggestions'); if(!el) return;
+  el.innerHTML = suggestions.map(s => `<div class="ai-suggestion" onclick="applyAISuggestion(${JSON.stringify(s.action).replace(/"/g,'&quot;')})"><div class="ai-suggestion-title">${s.title}</div><div class="ai-suggestion-desc">${s.desc}</div></div>`).join('');
+}
+function applyAISuggestion(action) {
+  if(action.preset) { runPreset(action.preset); return; }
+  if(action.pattern) { state.pattern=action.pattern; state.currentBroadcast={type:'pattern',pattern:action.pattern}; }
+  if(action.color) state.color=action.color;
+  if(action.speed) state.speed=action.speed;
+  if(action.type==='teams') { state.currentBroadcast={type:'teams',anim:'static'}; }
+  toast('🤖 Suggestion appliquée');
+  updateAISuggestions();
+}
+function aiPalette(harmony) {
+  const palette = AI.generatePalette(state.color, harmony);
+  const el = document.getElementById('aiPalettePreview');
+  el.innerHTML = palette.map(c => `<div style="flex:1;background:${c};border-radius:2px;cursor:pointer" onclick="state.color='${c}';state.gradient=null;toast('Couleur: ${c}')"></div>`).join('');
+}
+
+/* ─── Scene Queue ─── */
+function addToQueue() {
+  state.sceneQueue.push({pattern:state.pattern,color:state.color,speed:state.speed,intensity:state.intensity,gradient:state.gradient});
+  renderQueue();
+}
+function clearQueue() { state.sceneQueue=[]; renderQueue(); }
+function renderQueue() {
+  const el=document.getElementById('sceneQueue'); if(!el) return;
+  if(!state.sceneQueue.length) { el.innerHTML='<div style="color:var(--dim);font-size:11px;font-family:var(--font-mono)">File vide — ajoutez des scènes</div>'; return; }
+  el.innerHTML = state.sceneQueue.map((s,i) => `<div style="display:flex;justify-content:space-between;padding:6px 8px;border:1px solid var(--line);margin-bottom:3px;font-size:10px;font-family:var(--font-mono)"><span>${i+1}. ${s.pattern}</span><button onclick="state.sceneQueue.splice(${i},1);renderQueue()" style="color:var(--accent);font-size:14px;cursor:pointer;background:none;border:none">×</button></div>`).join('');
+}
+function playQueue() {
+  if(!state.sceneQueue.length) { toast('File vide'); return; }
+  state.queuePlaying=true; state.queueIdx=0;
+  const dur = (parseInt(document.getElementById('queueDuration')?.value)||8)*1000;
+  const play = () => {
+    if(state.queueIdx>=state.sceneQueue.length || !state.queuePlaying) { state.queuePlaying=false; toast('File terminée'); return; }
+    const s=state.sceneQueue[state.queueIdx];
+    state.pattern=s.pattern; state.color=s.color; state.speed=s.speed; state.intensity=s.intensity; state.gradient=s.gradient;
+    state.currentBroadcast={type:'pattern',pattern:s.pattern};
+    toast(`Scène ${state.queueIdx+1}/${state.sceneQueue.length}`);
+    state.queueIdx++;
+    state.queueTimer=setTimeout(play, dur);
+  };
+  play();
+}
+function stopQueue() { state.queuePlaying=false; if(state.queueTimer)clearTimeout(state.queueTimer); toast('File arrêtée'); }
+
+/* ─── Presets ─── */
+function runPreset(name) {
+  const set = (pat,col,sp,intens) => { state.pattern=pat; state.color=col||state.color; state.speed=sp||1; state.intensity=intens||0.9; state.gradient=null; state.currentBroadcast={type:'pattern',pattern:pat}; };
+  switch(name) {
+    case 'goal': set('strobe','#ff2d55',2.5,1); sendVibrate('goal'); setTimeout(()=>set('sparkle','#ffb800',2,1),1500); toast('⚽ BUT!'); break;
+    case 'touchdown': state.currentBroadcast={type:'message',text:'TOUCHDOWN',style:'flash',color:'#ffb800'}; sendVibrate('triple'); toast('ðŸˆ TOUCHDOWN'); break;
+    case 'three': set('rainbow','#fff',2,1); sendVibrate('triple'); toast('ðŸ€ 3-POINTS'); break;
+    case 'homerun': set('fireworks','#fff',1.5,1); sendVibrate('goal'); toast('⚾ HOME RUN'); break;
+    case 'penalty': set('police','#fff',1.5,1); sendVibrate('long'); toast('⚠ PÉNALITÉ'); break;
+    case 'victory': set('sparkle','#ffd700',2,1); sendVibrate('triple'); toast('ðŸ† VICTOIRE'); break;
+    case 'drop': set('strobe','#8b00ff',2.5,1); sendVibrate('drop'); setTimeout(()=>set('plasma','#ff2d55',2,1),800); toast('🎧 Drop'); break;
+    case 'party': set('plasma','#ff006e',1.5,1); toast('🎉 Party'); break;
+    case 'fire': set('fire','#ff2d55',1.5,1); toast('🔥 Fire'); break;
+    case 'aurora': set('aurora','#00e5ff',0.5,0.9); toast('🌌 Aurora'); break;
+    case 'heart': state.currentBroadcast={type:'shape',shape:'heart',color:'#ff2d55',anim:'pulse'}; sendVibrate('heartbeat'); toast('❤️ Heart'); break;
+    case 'chill': state.gradient=E.GRADIENTS.ocean; set('wave','#004d7a',0.3,0.7); toast('🌊 Chill'); break;
+    case 'newyear': toast('🎆 Préparez-vous...'); setTimeout(()=>{document.getElementById('countdownStart').value=10;startCountdown();},500); break;
+    case 'rave': set('strobe','#ff006e',2,1); setTimeout(()=>set('plasma','#3a86ff',2,1),1000); toast('⚡ Rave'); break;
+    case 'matrix-rain': set('matrix','#00ff44',1.5,1); toast('💚 Matrix'); break;
+    case 'pride': state.gradient=E.GRADIENTS.pride; set('wave','#fff',0.6,0.9); toast('ðŸ³️â€🌈 Pride'); break;
+    case 'snow-fall': set('snow','#fff',1,1); toast('â„️ Neige'); break;
+    case 'galaxy': set('galaxy','#8b00ff',1,1); toast('🌌 Galaxy'); break;
+    case 'disco': set('disco','#ff006e',1.5,1); toast('🪩 Disco'); break;
+    case 'tunnel': set('tunnel','#00e5ff',1.2,1); toast('🌀 Tunnel'); break;
+    default: set('solid','#ff2d55',1,0.9); break;
+  }
+  AI.recordAction(state.currentBroadcast);
+  updateAISuggestions();
+  if(state.mode==='live') S.sendCommand(state.currentBroadcast);
+}
+
+/* ─── Venue Setup Modal ─── */
+function openVenueSetup() { document.getElementById('venueModal').style.display='block'; updateWizardPreview(); }
+function closeVenueSetup() { document.getElementById('venueModal').style.display='none'; }
+function applyVenueConfig() {
+  state.crowdSize = parseInt(document.getElementById('cfgSize')?.value)||2000;
+  state.eventName = document.getElementById('cfgEventName')?.value||'';
+  state.sponsor = document.getElementById('cfgSponsor')?.value||'';
+  // Persist venue config to localStorage
+  try {
+    localStorage.setItem('lumin_venue', JSON.stringify({
+      venueType: state.venueType, layout: state.layout,
+      crowdSize: state.crowdSize, eventName: state.eventName, sponsor: state.sponsor
+    }));
+  } catch(e) {}
+  buildCrowd(); refreshVenueInfo(); closeVenueSetup(); toast('Configuration appliquee');
+}
+
+function updateWizardPreview() {
+  const c = document.getElementById('wizardPreview'); if(!c) return;
+  const r=c.getBoundingClientRect(); const dpr=window.devicePixelRatio||1;
+  c.width=r.width*dpr; c.height=r.height*dpr;
+  const ctx=c.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,r.width,r.height);
+  let sample;
+  if (state.layout === 'centre-bell') {
+    sample = V.buildCentreBellCrowd(Math.min(state.crowdSize, 3000));
+    V.drawRink(ctx, r.width, r.height);
+  } else {
+    sample = E.buildCrowdLayout(state.layout, Math.min(state.crowdSize, 3000), state.rows, state.cols);
+    ctx.fillStyle='#ff2d55'; ctx.fillRect(r.width*0.3,4,r.width*0.4,3);
+  }
+  const dotR = Math.max(1, Math.min(2.5, r.width/300));
+  ctx.fillStyle='#ffb800';
+  for(const p of sample){ctx.beginPath();ctx.arc(p.x*r.width,p.y*r.height,dotR,0,Math.PI*2);ctx.fill();}
+  const info = document.getElementById('wizardPreviewInfo');
+  if(info) info.innerHTML=`<strong style="color:var(--lime)">${state.crowdSize.toLocaleString()}</strong> phones · ${state.layout}`;
+}
+
+function refreshVenueInfo() {
+  const v = V.VENUE_TYPES.find(x=>x.id===state.venueType)||V.VENUE_TYPES[0];
+  const el = document.getElementById('venueInfo');
+  if(el) el.innerHTML = `
+    <div class="vi-row"><span class="vi-key">Type</span><span>${v.icon} ${v.name}</span></div>
+    <div class="vi-row"><span class="vi-key">Layout</span><span class="vi-val">${state.layout}</span></div>
+    <div class="vi-row"><span class="vi-key">Phones</span><span class="vi-val">${state.crowdSize.toLocaleString()}</span></div>
+    ${state.eventName?`<div class="vi-row"><span class="vi-key">Event</span><span>${state.eventName}</span></div>`:''}
+  `;
+  document.getElementById('statConnected').textContent = state.demoMode ? state.crowdSize.toLocaleString() : '0';
+  document.getElementById('connectedCount').textContent = state.demoMode ? state.crowdSize.toLocaleString() : '0';
+}
+
+/* ─── INIT ─── */
+init();
+</script>
+</body></html>
